@@ -79,7 +79,7 @@ Nexus uses environment variables for service discovery, database connections, an
    - `TELEMETRY_DATABASE_URL`: Connection string for TimescaleDB.
    - `JWT_SECRET`: 64+ character random string for signing tokens.
    - `GEMINI_API_KEY`: Your Google AI Studio API key.
-   - `LIVEKIT_API_KEY` & `LIVEKIT_API_SECRET`: Defaults to `your_livekit_api_key` / `your_livekit_api_secret` for local development.
+   - `LIVEKIT_API_KEY` & `LIVEKIT_API_SECRET`: LiveKit API credentials configured in `.env`.
 
 ---
 
