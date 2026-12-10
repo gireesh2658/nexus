@@ -5,13 +5,16 @@ import http from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { io as ClientSocket, Socket as ClientSocketType } from 'socket.io-client';
 
-const TEST_SECRET = 'nexus_test_jwt_secret_at_least_64_characters_long_for_security_testing_purpose';
-process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = TEST_SECRET;
-process.env.LIVEKIT_API_KEY = 'test_livekit_key';
-process.env.LIVEKIT_API_SECRET = 'test_livekit_secret_at_least_32_characters_long';
-process.env.INTERNAL_API_TOKEN = 'test_internal_token';
-process.env.DISABLE_RATE_LIMIT = 'true';
+const TEST_SECRET = vi.hoisted(() => {
+    const secret = 'nexus_test_jwt_secret_at_least_64_characters_long_for_security_testing_purpose';
+    process.env.NODE_ENV = 'test';
+    process.env.JWT_SECRET = secret;
+    process.env.LIVEKIT_API_KEY = 'test_livekit_key';
+    process.env.LIVEKIT_API_SECRET = 'test_livekit_secret_at_least_32_characters_long';
+    process.env.INTERNAL_API_TOKEN = 'test_internal_token';
+    process.env.DISABLE_RATE_LIMIT = 'true';
+    return secret;
+});
 
 vi.mock('../src/config/db', () => {
   const txMock = {

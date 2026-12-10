@@ -66,7 +66,7 @@ jobs:
       - name: Compile TypeScript
         run: npm run build
 
-      - name: Run Focus State Machine Unit Tests
+      - name: Run Signaling Server Unit Tests
         run: npm test
 
   analysis-api:
