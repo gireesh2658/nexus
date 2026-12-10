@@ -31,21 +31,21 @@ export const useAudioAnalyzer = ({
 }: UseAudioAnalyzerProps) => {
   const [volume, setVolume] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  
+  const [speakingDurationMs, setSpeakingDurationMs] = useState(0);
+
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const intervalRef = useRef<number | null>(null);
 
-  // Dynamic tracking
   const rmsHistoryRef = useRef<number[]>([]);
-  const speakingDurationMsRef = useRef<number>(0);
   const hangoverRef = useRef<number>(0);
 
   useEffect(() => {
     if (!stream || stream.getAudioTracks().length === 0) return;
 
-    const audioContext = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext)();
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext;
+    const audioContext = new AudioCtx();
     audioContextRef.current = audioContext;
 
     const analyser = audioContext.createAnalyser();
@@ -73,7 +73,6 @@ export const useAudioAnalyzer = ({
       const normalizedVolume = Math.min(100, Math.max(0, rms * 100));
       setVolume(normalizedVolume);
 
-      // Track recent 30 frames for dynamic noise floor
       rmsHistoryRef.current.push(rms);
       if (rmsHistoryRef.current.length > 30) {
         rmsHistoryRef.current.shift();
@@ -82,11 +81,10 @@ export const useAudioAnalyzer = ({
       setIsSpeaking(speakingNow);
 
       if (speakingNow) {
-        speakingDurationMsRef.current += 100;
+        setSpeakingDurationMs((prev) => prev + 100);
       }
     };
 
-    // Exactly 100ms interval mapping
     intervalRef.current = window.setInterval(updateVolume, 100);
 
     return () => {
@@ -96,5 +94,5 @@ export const useAudioAnalyzer = ({
     };
   }, [stream, fftSize, smoothingTimeConstant]);
 
-  return { volume, isSpeaking, speakingDurationMs: speakingDurationMsRef.current };
+  return { volume, isSpeaking, speakingDurationMs };
 };

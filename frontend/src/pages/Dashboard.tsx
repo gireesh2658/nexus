@@ -47,10 +47,13 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    fetchMeetings();
+    const initial = setTimeout(() => { void fetchMeetings(); }, 0);
     // Bounded periodic refresh every 60 seconds to keep upcoming list fresh
-    const interval = setInterval(() => fetchMeetings(), 60000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => { void fetchMeetings(); }, 60000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
   }, [fetchMeetings]);
 
   const handleCreateMeeting = async (data: {
@@ -200,7 +203,6 @@ const Dashboard = () => {
 const MeetingCard = ({ meeting, onJoin, isHost, delay }: { meeting: Meeting; onJoin: () => void; isHost: boolean; delay: number }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
     const interval = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(interval);
   }, []);

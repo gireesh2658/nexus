@@ -107,8 +107,9 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({ isOpen, 
         waitingRoomEnabled,
       });
       handleClose();
-    } catch (err: any) {
-      const apiError = err.response?.data?.error || err.message || 'Failed to create meeting';
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
+      const apiError = axiosErr.response?.data?.error || axiosErr.message || 'Failed to create meeting';
       toast.error(apiError);
     } finally {
       setIsLoading(false);

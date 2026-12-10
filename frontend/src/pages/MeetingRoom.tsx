@@ -16,6 +16,7 @@ import TranscriptPanel from '../components/meeting/TranscriptPanel';
 import SocketListener from '../components/meeting/SocketListener';
 import { ClosedCaptions } from '../components/ClosedCaptions';
 import { TelemetryTracker } from '../components/TelemetryTracker';
+import { socketService } from '../services/socket';
 
 const formatTime = (seconds: number) => {
   const h = Math.floor(seconds / 3600);
@@ -57,7 +58,7 @@ const MeetingRoom = () => {
         if (data.meetingId) {
           useMeetingStore.getState().setCurrentMeeting({
             id: data.meetingId,
-            roomCode: id,
+            roomCode: id || '',
             title: '',
             hostId: data.hostId || '',
             scheduledAt: '',
@@ -67,8 +68,7 @@ const MeetingRoom = () => {
             moderationEnabled: true,
             waitingRoomEnabled: false,
             createdAt: '',
-            updatedAt: ''
-          } as any);
+          });
         }
         if (data.scheduledDurationMins) setScheduledDurationMins(data.scheduledDurationMins);
       } catch (error) {
@@ -83,64 +83,61 @@ const MeetingRoom = () => {
 
   useEffect(() => {
     if (preJoinChoices) {
-      import('../services/socket').then(({ socketService }) => {
-        const socket = socketService.connect();
-        
-        socket.emit('join-room', {
-          meetingId: id,
-          roomCode: id,
-        });
+      const socket = socketService.connect();
 
-        socket.on('waiting-room-status', () => setMeetingState('waiting'));
-        socket.on('admitted', (data: { actualStartTime?: Date | string }) => {
-          if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
-          setMeetingState('active');
-        });
-        socket.on('meeting-started', (data: { actualStartTime?: Date | string }) => {
-          if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
-          setMeetingState('active');
-        });
-        socket.on('user-joined', (data: { actualStartTime?: Date | string }) => {
-          if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
-          setMeetingState((prev) => (prev === 'waiting' ? 'waiting' : 'active'));
-        });
-        socket.on('room-status', (data: { status?: string; actualStartTime?: Date | string }) => {
-          if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
-          if (data?.status === 'waiting') setMeetingState('waiting');
-          else if (data?.status === 'ended') setMeetingState('ended');
-          else setMeetingState('active');
-        });
-        let hasHandledEnd = false;
-        const handleMeetingEnded = (data?: { meetingId?: string; redirectAfter?: number }) => {
-          if (hasHandledEnd) return;
-          hasHandledEnd = true;
-          setMeetingState('ended');
-          const targetId = data?.meetingId || id;
-          setTimeout(() => {
-            navigate(`/meeting/${targetId}/summary`);
-          }, data?.redirectAfter || 2000);
-        };
+      socket.emit('join-room', {
+        meetingId: id,
+        roomCode: id,
+      });
 
-        socket.on('meeting-ended', handleMeetingEnded);
-        socket.on('meeting-ended-by-host', handleMeetingEnded);
-        socket.on('denied', () => {
-           toast.error('The host denied your entry.');
-           navigate('/dashboard');
-        });
+      socket.on('waiting-room-status', () => setMeetingState('waiting'));
+      socket.on('admitted', (data: { actualStartTime?: Date | string }) => {
+        if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
+        setMeetingState('active');
+      });
+      socket.on('meeting-started', (data: { actualStartTime?: Date | string }) => {
+        if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
+        setMeetingState('active');
+      });
+      socket.on('user-joined', (data: { actualStartTime?: Date | string }) => {
+        if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
+        setMeetingState((prev) => (prev === 'waiting' ? 'waiting' : 'active'));
+      });
+      socket.on('room-status', (data: { status?: string; actualStartTime?: Date | string }) => {
+        if (data?.actualStartTime) setActualStartTime(new Date(data.actualStartTime));
+        if (data?.status === 'waiting') setMeetingState('waiting');
+        else if (data?.status === 'ended') setMeetingState('ended');
+        else setMeetingState('active');
+      });
+      let hasHandledEnd = false;
+      const handleMeetingEnded = (data?: { meetingId?: string; redirectAfter?: number }) => {
+        if (hasHandledEnd) return;
+        hasHandledEnd = true;
+        setMeetingState('ended');
+        const targetId = data?.meetingId || id;
+        setTimeout(() => {
+          navigate(`/meeting/${targetId}/summary`);
+        }, data?.redirectAfter || 2000);
+      };
+
+      socket.on('meeting-ended', handleMeetingEnded);
+      socket.on('meeting-ended-by-host', handleMeetingEnded);
+      socket.on('denied', () => {
+        toast.error('The host denied your entry.');
+        navigate('/dashboard');
       });
     }
-    
+
     return () => {
-       import('../services/socket').then(({ socketService }) => {
-         socketService.getSocket()?.off('waiting-room-status');
-         socketService.getSocket()?.off('admitted');
-         socketService.getSocket()?.off('meeting-started');
-         socketService.getSocket()?.off('user-joined');
-         socketService.getSocket()?.off('room-status');
-         socketService.getSocket()?.off('meeting-ended');
-         socketService.getSocket()?.off('meeting-ended-by-host');
-         socketService.getSocket()?.off('denied');
-       });
+      const s = socketService.getSocket();
+      s?.off('waiting-room-status');
+      s?.off('admitted');
+      s?.off('meeting-started');
+      s?.off('user-joined');
+      s?.off('room-status');
+      s?.off('meeting-ended');
+      s?.off('meeting-ended-by-host');
+      s?.off('denied');
     };
   }, [preJoinChoices, id, user, navigate]);
 

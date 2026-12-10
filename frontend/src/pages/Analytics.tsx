@@ -99,7 +99,8 @@ const Analytics = () => {
   }, [fetchAnalyticsForMeeting, selectedMeetingId]);
 
   useEffect(() => {
-    fetchMetrics();
+    const timer = setTimeout(() => { void fetchMetrics(); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchMetrics]);
 
   const handleMeetingSelect = async (id: string) => {
