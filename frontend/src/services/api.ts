@@ -19,16 +19,12 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Response interceptor: auto-refresh on 401
-api.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const original = error.config;
+// Single-flight refresh promise for concurrent 401s or socket re-auth
+let refreshPromise: Promise<string | null> | null = null;
 
-    // If we get a 401 and haven't retried yet, try refreshing the token
-    if (error.response?.status === 401 && !original._retry) {
-      original._retry = true;
-
+export const refreshAccessToken = async (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
       try {
         const { data } = await axios.post(
           (import.meta.env.VITE_SIGNAL_URL || '') + '/api/auth/refresh',
@@ -37,11 +33,37 @@ api.interceptors.response.use(
         );
         if (data.token) {
           useAuthStore.getState().setToken(data.token);
-          original.headers.Authorization = `Bearer ${data.token}`;
-          return api(original);
+          return data.token as string;
         }
+        return null;
       } catch {
-        // Refresh failed — force logout
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+};
+
+// Response interceptor: auto-refresh on 401 with single-flight logic
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const original = error.config;
+
+    // If skip flag is set or already retried, do not attempt refresh
+    if (!original || original._skipAuthRefresh) {
+      return Promise.reject(error);
+    }
+
+    if (error.response?.status === 401 && !original._retry) {
+      original._retry = true;
+
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        original.headers.Authorization = `Bearer ${newToken}`;
+        return api(original);
       }
 
       useAuthStore.getState().logout();

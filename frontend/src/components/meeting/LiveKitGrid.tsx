@@ -1,10 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useTracks, useLocalParticipant, type TrackReferenceOrPlaceholder } from '@livekit/components-react';
 import { Track } from 'livekit-client';
 import VideoTile from './VideoTile';
 import { socketService } from '../../services/socket';
+import { useMeetingStore } from '../../store/meetingStore';
+
+interface TrackTileProps {
+  trackRef: TrackReferenceOrPlaceholder;
+  isLocal: boolean;
+  isDominant: boolean;
+  hasScreenShare: boolean;
+  isSpotlighted: boolean;
+  score?: number;
+}
+
+const TrackTile: React.FC<TrackTileProps> = ({
+  trackRef,
+  isLocal,
+  isDominant,
+  hasScreenShare,
+  isSpotlighted,
+  score,
+}) => {
+  const mediaTrack = trackRef.publication?.track?.mediaStreamTrack;
+  const stream = useMemo(() => (mediaTrack ? new MediaStream([mediaTrack]) : null), [mediaTrack]);
+  const name = trackRef.participant.name || trackRef.participant.identity;
+
+  return (
+    <div className={isDominant ? 'w-full h-full' : 'w-full h-full'}>
+      <VideoTile
+        stream={stream}
+        name={isDominant && hasScreenShare ? `${name}'s Screen` : name}
+        userId={trackRef.participant.identity}
+        isLocal={isLocal && !hasScreenShare}
+        isMuted={trackRef.publication?.isMuted}
+        isSpeaking={trackRef.participant.isSpeaking}
+        score={score}
+        isSpotlighted={isSpotlighted}
+      />
+    </div>
+  );
+};
 
 const LiveKitGrid: React.FC = () => {
+  const roomScores = useMeetingStore((state) => state.roomScores);
   const cameraTracks = useTracks(
     [{ source: Track.Source.Camera, withPlaceholder: true }],
     { onlySubscribed: false }
@@ -33,58 +72,34 @@ const LiveKitGrid: React.FC = () => {
   }, []);
 
   const hasScreenShare = screenTracks.length > 0;
-  
-  // Find spotlighted track if it exists
-  const spotlightedTrack = spotlightedUserId 
+  const spotlightedTrack = spotlightedUserId
     ? cameraTracks.find(t => t.participant.identity === spotlightedUserId)
     : null;
 
-  const streamMapRef = React.useRef<Map<string, MediaStream>>(new Map());
-
-  const getMediaStream = (track?: MediaStreamTrack): MediaStream | null => {
-    if (!track) return null;
-    let stream = streamMapRef.current.get(track.id);
-    if (!stream || stream.getTracks()[0] !== track) {
-      stream = new MediaStream([track]);
-      streamMapRef.current.set(track.id, stream);
-    }
-    return stream;
-  };
-
-  const renderTrack = (trackRef: TrackReferenceOrPlaceholder, isDominant: boolean = false) => {
-    const isLocal = trackRef.participant.identity === localParticipant.identity;
-    const name = trackRef.participant.name || trackRef.participant.identity;
-    const isSpotlighted = trackRef.participant.identity === spotlightedUserId;
-    
-    const stream = getMediaStream(trackRef.publication?.track?.mediaStreamTrack);
-    
-    return (
-      <div key={`${trackRef.participant.identity}-${trackRef.source}`} className={`${isDominant ? 'w-full h-full' : 'w-full h-full'}`}>
-        <VideoTile
-          stream={stream}
-          name={isDominant && hasScreenShare ? `${name}'s Screen` : name}
-          userId={trackRef.participant.identity}
-          isLocal={isLocal && !hasScreenShare}
-          isMuted={trackRef.publication?.isMuted}
-          score={undefined} 
-          isSpotlighted={isSpotlighted}
-        />
-      </div>
-    );
-  };
+  const renderTrackTile = (trackRef: TrackReferenceOrPlaceholder, isDominant = false) => (
+    <TrackTile
+      key={`${trackRef.participant.identity}-${trackRef.source}`}
+      trackRef={trackRef}
+      isLocal={trackRef.participant.identity === localParticipant.identity}
+      isDominant={isDominant}
+      hasScreenShare={hasScreenShare}
+      isSpotlighted={trackRef.participant.identity === spotlightedUserId}
+      score={roomScores[trackRef.participant.identity]}
+    />
+  );
 
   // 1. Screen Share takes highest precedence
   if (hasScreenShare) {
     return (
       <div className="w-full h-full flex flex-col p-4 gap-4">
         <div className="flex-1 w-full bg-black rounded-card overflow-hidden border-2 border-nexus-border shadow-matte-lg">
-          {renderTrack(screenTracks[0], true)}
+          {renderTrackTile(screenTracks[0], true)}
         </div>
-        
+
         <div className="h-48 w-full flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/10">
           {cameraTracks.map(t => (
             <div key={`${t.participant.identity}-${t.source}`} className="h-full w-auto aspect-video shrink-0">
-              {renderTrack(t)}
+              {renderTrackTile(t)}
             </div>
           ))}
         </div>
@@ -95,18 +110,18 @@ const LiveKitGrid: React.FC = () => {
   // 2. Spotlight takes second precedence
   if (spotlightedTrack) {
     const otherTracks = cameraTracks.filter(t => t.participant.identity !== spotlightedUserId);
-    
+
     return (
       <div className="w-full h-full flex flex-col p-4 gap-4">
         <div className="flex-1 w-full bg-black rounded-card overflow-hidden border-2 border-nexus-warning shadow-matte-lg">
-          {renderTrack(spotlightedTrack, true)}
+          {renderTrackTile(spotlightedTrack, true)}
         </div>
-        
+
         {otherTracks.length > 0 && (
           <div className="h-48 w-full flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-white/10">
             {otherTracks.map(t => (
               <div key={`${t.participant.identity}-${t.source}`} className="h-full w-auto aspect-video shrink-0">
-                {renderTrack(t)}
+                {renderTrackTile(t)}
               </div>
             ))}
           </div>
@@ -123,7 +138,7 @@ const LiveKitGrid: React.FC = () => {
 
   return (
     <div className={`grid ${gridClass} gap-4 w-full h-full content-center p-4`}>
-      {cameraTracks.map(t => renderTrack(t))}
+      {cameraTracks.map(t => renderTrackTile(t))}
     </div>
   );
 };

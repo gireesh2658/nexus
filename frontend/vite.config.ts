@@ -13,16 +13,6 @@ export default defineConfig({
     port: 3000,
     host: true,
     proxy: {
-      '/api/focus': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-        ws: true,
-      },
-      '/api/audio': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-        ws: true,
-      },
       '/api/analytics': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
@@ -30,7 +20,6 @@ export default defineConfig({
       '/api/telemetry': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
-        ws: true,
       },
       '/api': {
         target: 'http://127.0.0.1:4000',
@@ -48,7 +37,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('socket.io-client') || id.includes('mediasoup-client')) {
+            if (id.includes('socket.io-client') || id.includes('livekit-client')) {
               return 'webrtc';
             }
             if (id.includes('react') || id.includes('react-dom') || id.includes('react-router-dom') || id.includes('zustand')) {

@@ -16,14 +16,19 @@ const Meetings = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const limit = 20;
   const navigate = useNavigate();
 
-  const fetchMeetings = useCallback(async (isManual = false) => {
+  const fetchMeetings = useCallback(async (isManual = false, pageNum = page) => {
     if (isManual) setIsRefreshing(true);
     try {
-      const data = await meetingService.getMyMeetings();
+      const data = await meetingService.getMyMeetings(undefined, pageNum, limit);
       setHostedMeetings(data.hosted || []);
       setInvitedMeetings(data.invited || []);
+      const maxTotal = Math.max(data.total?.hosted || 0, data.total?.invited || 0);
+      setHasMore(pageNum * limit < maxTotal);
       if (isManual) toast.success('Meetings updated');
     } catch {
       toast.error('Failed to load meetings');
@@ -31,20 +36,32 @@ const Meetings = () => {
       setIsLoading(false);
       if (isManual) setIsRefreshing(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
-    fetchMeetings();
-  }, [fetchMeetings]);
+    const t = setTimeout(() => { void fetchMeetings(false, page); }, 0);
+    return () => clearTimeout(t);
+  }, [fetchMeetings, page]);
+
+  const handleRespondInvite = async (meetingId: string, response: 'accepted' | 'declined') => {
+    try {
+      await meetingService.respondToInvite(meetingId, response);
+      toast.success(response === 'accepted' ? 'Invitation accepted' : 'Invitation declined');
+      void fetchMeetings(false, page);
+    } catch {
+      toast.error('Failed to update invitation status');
+    }
+  };
 
   const handleCancelMeeting = async (meetingId: string) => {
     if (!window.confirm('Are you sure you want to cancel this meeting?')) return;
     try {
       await meetingService.cancelMeeting(meetingId);
       toast.success('Meeting cancelled successfully');
-      fetchMeetings();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to cancel meeting');
+      void fetchMeetings();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      toast.error(axiosErr.response?.data?.error || 'Failed to cancel meeting');
     }
   };
 
@@ -242,13 +259,35 @@ const Meetings = () => {
 
                           {isScheduled && (
                             <>
-                              <Button
-                                variant="ghost"
-                                onClick={() => navigate(`/lobby/${meeting.roomCode}`)}
-                                className="text-xs py-1.5 px-3 bg-white/5 hover:bg-white/10 text-white"
-                              >
-                                Enter Lobby
-                              </Button>
+                              {!meeting._isHost && meeting.myStatus === 'pending' && (
+                                <>
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => handleRespondInvite(meeting.id, 'accepted')}
+                                    className="text-xs py-1 px-2.5 bg-nexus-success/15 text-nexus-success hover:bg-nexus-success/25"
+                                  >
+                                    Accept
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => handleRespondInvite(meeting.id, 'declined')}
+                                    className="text-xs py-1 px-2.5 bg-nexus-danger/10 text-nexus-danger hover:bg-nexus-danger/20"
+                                  >
+                                    Decline
+                                  </Button>
+                                </>
+                              )}
+                              {(!meeting._isHost && meeting.myStatus === 'declined') ? (
+                                <span className="text-xs text-nexus-muted italic px-2 py-1">Declined</span>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => navigate(`/lobby/${meeting.roomCode}`)}
+                                  className="text-xs py-1.5 px-3 bg-white/5 hover:bg-white/10 text-white"
+                                >
+                                  Enter Lobby
+                                </Button>
+                              )}
                               {meeting._isHost && (
                                 <button
                                   onClick={() => handleCancelMeeting(meeting.id)}
@@ -270,6 +309,29 @@ const Meetings = () => {
           </div>
         )}
       </div>
+
+      {/* Pagination Controls */}
+      {(page > 1 || hasMore) && (
+        <div className="flex items-center justify-end gap-3 mt-4">
+          <Button
+            variant="secondary"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="text-xs py-1.5 px-3"
+          >
+            Previous
+          </Button>
+          <span className="text-xs text-nexus-muted font-mono">Page {page}</span>
+          <Button
+            variant="secondary"
+            disabled={!hasMore}
+            onClick={() => setPage((p) => p + 1)}
+            className="text-xs py-1.5 px-3"
+          >
+            Next
+          </Button>
+        </div>
+      )}
     </motion.div>
   );
 };

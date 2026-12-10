@@ -3,9 +3,16 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_SIGNAL_URL: ${VITE_SIGNAL_URL:-}
+        VITE_ANALYSIS_URL: ${VITE_ANALYSIS_URL:-}
+        VITE_LIVEKIT_WS_URL: ${VITE_LIVEKIT_WS_URL:-}
     ports:
       - "80:80"
       - "443:443"
+    volumes:
+      - ./deploy/nginx/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${CERTBOT_CONF_DIR:-./deploy/certbot/conf}:/etc/letsencrypt:ro
     networks:
       - nexus-frontend
       - nexus-internal
@@ -26,6 +33,21 @@ services:
       timeout: 5s
       retries: 3
 
+  prisma-migrate:
+    build:
+      context: ./signaling-server
+      dockerfile: Dockerfile
+    command: npx prisma migrate deploy
+    networks:
+      - nexus-internal
+    environment:
+      - APP_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nexus-timescale:5432/${POSTGRES_DB}?schema=public
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nexus-timescale:5432/${POSTGRES_DB}?schema=public
+    depends_on:
+      nexus-timescale:
+        condition: service_healthy
+    restart: "no"
+
   signaling-server:
     build:
       context: ./signaling-server
@@ -45,7 +67,10 @@ services:
       - "LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:?FATAL: LIVEKIT_API_SECRET must be configured in production}"
       - "LIVEKIT_WS_URL=${LIVEKIT_WS_URL:?FATAL: LIVEKIT_WS_URL must be configured in production}"
       - VITE_ANALYSIS_URL=http://analysis-api:8000
+      - "INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?FATAL: INTERNAL_API_TOKEN must be configured in production}"
     depends_on:
+      prisma-migrate:
+        condition: service_completed_successfully
       nexus-timescale:
         condition: service_healthy
       redis:
@@ -79,6 +104,7 @@ services:
       - "LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:?FATAL: LIVEKIT_API_SECRET must be configured in production}"
       - "GEMINI_API_KEY=${GEMINI_API_KEY:?FATAL: GEMINI_API_KEY must be configured in production}"
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.8-flash}
+      - "INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?FATAL: INTERNAL_API_TOKEN must be configured in production}"
     depends_on:
       nexus-timescale:
         condition: service_healthy

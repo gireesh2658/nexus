@@ -47,10 +47,13 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    fetchMeetings();
+    const initial = setTimeout(() => { void fetchMeetings(); }, 0);
     // Bounded periodic refresh every 60 seconds to keep upcoming list fresh
-    const interval = setInterval(() => fetchMeetings(), 60000);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => { void fetchMeetings(); }, 60000);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(interval);
+    };
   }, [fetchMeetings]);
 
   const handleCreateMeeting = async (data: {
@@ -59,6 +62,7 @@ const Dashboard = () => {
     scheduledAt: string;
     scheduledDurationMins: number;
     description?: string;
+    waitingRoomEnabled?: boolean;
   }) => {
     const res = await meetingService.createMeeting(data);
     toast.success('Meeting created successfully');
@@ -150,7 +154,7 @@ const Dashboard = () => {
       {/* Schedule Section */}
       <motion.div variants={itemVariants}>
         <h2 className="text-label-sm text-nexus-muted uppercase tracking-wider mb-4 flex items-center gap-2">
-          <Calendar className="w-4 h-4" /> Today's schedule
+          <Calendar className="w-4 h-4" /> Upcoming schedule
         </h2>
         
         {isLoading ? (
@@ -199,7 +203,6 @@ const Dashboard = () => {
 const MeetingCard = ({ meeting, onJoin, isHost, delay }: { meeting: Meeting; onJoin: () => void; isHost: boolean; delay: number }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    setNow(Date.now());
     const interval = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(interval);
   }, []);

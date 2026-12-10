@@ -2,13 +2,14 @@ import api from './api';
 import type { Meeting, Participant, MeetingsResponse } from '../types';
 
 export const meetingService = {
-  createMeeting: async (data: { title: string, participantUsernames: string[], scheduledAt: string, scheduledDurationMins: number, description?: string }): Promise<{ meeting: Meeting }> => {
+  createMeeting: async (data: { title: string, participantUsernames: string[], scheduledAt: string, scheduledDurationMins: number, description?: string, waitingRoomEnabled?: boolean }): Promise<{ meeting: Meeting }> => {
     const res = await api.post('/meetings', data);
     return res.data;
   },
 
-  getMyMeetings: async (filter?: 'upcoming' | 'active' | 'history' | 'all'): Promise<MeetingsResponse> => {
-    const params = filter ? { filter } : {};
+  getMyMeetings: async (filter?: 'upcoming' | 'active' | 'history' | 'all', page = 1, limit = 20): Promise<MeetingsResponse> => {
+    const params: Record<string, string | number> = { page, limit };
+    if (filter) params.filter = filter;
     const res = await api.get('/meetings', { params });
     return res.data;
   },
@@ -38,7 +39,7 @@ export const meetingService = {
     return res.data;
   },
 
-  getMeetingSummary: async (id: string): Promise<any> => {
+  getMeetingSummary: async (id: string): Promise<Record<string, unknown>> => {
     const res = await api.get(`/meetings/${id}/summary`);
     return res.data;
   },

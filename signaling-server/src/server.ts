@@ -14,7 +14,6 @@ import { errorMiddleware } from './middleware/errorMiddleware';
 import { setupMeetingHandler } from './sockets/meetingHandler';
 
 import { apiLimiter, authLimiter } from './middleware/rateLimiter';
-import { initMailer } from './services/mailer';
 import { startLifecycleWorker } from './services/meetingLifecycle';
 
 const app = express();
@@ -145,7 +144,6 @@ const PORT = process.env.PORT || 4000;
 
 const startServer = async () => {
   await connectDB();
-  await initMailer();
   startLifecycleWorker(60000);
   server.listen(PORT, () => {
     console.log(`\n🚀 Nexus Signaling Server running on port ${PORT}`);
@@ -154,10 +152,12 @@ const startServer = async () => {
   });
 };
 
-startServer().catch(console.error);
+if (process.env.NODE_ENV !== 'test') {
+  startServer().catch(console.error);
+}
 
 // Global error handlers — prevent silent crashes
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason, _promise) => {
   console.error('[FATAL] Unhandled Promise Rejection:', reason);
 });
 
@@ -166,4 +166,4 @@ process.on('uncaughtException', (error) => {
   process.exit(1);
 });
 
-export { io };
+export { app, server, io };

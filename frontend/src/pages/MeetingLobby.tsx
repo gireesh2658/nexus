@@ -18,11 +18,13 @@ const MeetingLobby = () => {
   
   const { isMicMuted, isCameraOff, toggleMic, toggleCamera } = useMeetingStore();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   const initPreview = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      streamRef.current = stream;
       setLocalStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -66,9 +68,10 @@ const MeetingLobby = () => {
       setMeeting(m);
       // Valid non-terminal meeting: initialize camera preview
       initPreview();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      const errorMsg = err.response?.data?.error || 'Failed to fetch meeting';
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      const errorMsg = axiosErr.response?.data?.error || 'Failed to fetch meeting';
       toast.error(errorMsg);
       navigate('/meetings');
     } finally {
@@ -77,9 +80,10 @@ const MeetingLobby = () => {
   }, [roomId, navigate, initPreview]);
 
   useEffect(() => {
-    fetchMeeting();
+    const t = setTimeout(() => { void fetchMeeting(); }, 0);
     return () => {
-      localStream?.getTracks().forEach(t => t.stop());
+      clearTimeout(t);
+      streamRef.current?.getTracks().forEach(tTrack => tTrack.stop());
     };
   }, [fetchMeeting]);
 
@@ -234,7 +238,7 @@ const MeetingLobby = () => {
                 </div>
               </div>
               <span className="text-sm text-nexus-muted group-hover:text-nexus-text transition-colors">
-                I consent to the collection of anonymized behavioral and visual data for focus and moderation analysis during this session.
+                I consent to collecting my identity-linked visual focus metrics, speech transcripts, and AI-generated meeting debriefs for this session.
               </span>
             </label>
           )}

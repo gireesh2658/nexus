@@ -1,4 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  calculateRms,
+  computeNoiseFloor,
+  isSpeakingThreshold,
+  calculateRmsAndSpeaking,
+} from '../utils/audioMath';
+
+export {
+  calculateRms,
+  computeNoiseFloor,
+  isSpeakingThreshold,
+  calculateRmsAndSpeaking,
+};
 
 interface UseAudioAnalyzerProps {
   stream: MediaStream | null;
@@ -8,8 +21,8 @@ interface UseAudioAnalyzerProps {
 
 /**
  * Ultra Promax Audio Analyzer Hook
- * Implements real 100ms Web Audio API RMS calculations, dynamic 5s noise floor tracking, 
- * 1.5x thresholding, and continuous speaking time aggregation.
+ * Uses time-domain RMS data (analyser.fftSize), dynamic sliding noise floor tracking (recent 30 frames),
+ * and 2.5x thresholding with hangover debounce.
  */
 export const useAudioAnalyzer = ({
   stream,
@@ -18,21 +31,21 @@ export const useAudioAnalyzer = ({
 }: UseAudioAnalyzerProps) => {
   const [volume, setVolume] = useState(0);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  
+  const [speakingDurationMs, setSpeakingDurationMs] = useState(0);
+
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const intervalRef = useRef<number | null>(null);
 
-  // Dynamic tracking
   const rmsHistoryRef = useRef<number[]>([]);
-  const speakingDurationMsRef = useRef<number>(0);
-  const consecutiveSpeakingMsRef = useRef<number>(0);
+  const hangoverRef = useRef<number>(0);
 
   useEffect(() => {
     if (!stream || stream.getAudioTracks().length === 0) return;
 
-    const audioContext = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext)();
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext;
+    const audioContext = new AudioCtx();
     audioContextRef.current = audioContext;
 
     const analyser = audioContext.createAnalyser();
@@ -44,46 +57,34 @@ export const useAudioAnalyzer = ({
     source.connect(analyser);
     sourceRef.current = source;
 
-    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+    // Buffer size must be analyser.fftSize, not frequencyBinCount
+    const dataArray = new Uint8Array(analyser.fftSize);
 
     const updateVolume = () => {
-      analyser.getByteFrequencyData(dataArray);
-      
-      // Calculate RMS
-      let sum = 0;
-      for (let i = 0; i < dataArray.length; i++) {
-         sum += (dataArray[i] / 128 - 1) * (dataArray[i] / 128 - 1); // True RMS of waveform
-      }
-      const rms = Math.sqrt(sum / dataArray.length);
-      
+      analyser.getByteTimeDomainData(dataArray);
+
+      const { rms, isSpeaking: speakingNow, hangoverCounter } = calculateRmsAndSpeaking(
+        dataArray,
+        rmsHistoryRef.current,
+        hangoverRef.current
+      );
+      hangoverRef.current = hangoverCounter;
+
       const normalizedVolume = Math.min(100, Math.max(0, rms * 100));
       setVolume(normalizedVolume);
-      
-      // Dynamic Noise Floor (5 second sliding window = 50 samples at 100ms)
+
       rmsHistoryRef.current.push(rms);
-      if (rmsHistoryRef.current.length > 50) {
-         rmsHistoryRef.current.shift();
-      }
-      
-      const noiseFloor = Math.min(...rmsHistoryRef.current, 0.01); // fallback min to prevent /0
-      
-      // Active Speaker Threshold > 1.5x noise floor
-      if (rms > noiseFloor * 1.5 && rms > 0.05) { // 0.05 absolute minimum to avoid silence scaling
-         consecutiveSpeakingMsRef.current += 100;
-      } else {
-         consecutiveSpeakingMsRef.current = 0;
+      if (rmsHistoryRef.current.length > 30) {
+        rmsHistoryRef.current.shift();
       }
 
-      // Require 300ms continuous above threshold to trigger "isSpeaking"
-      const activelySpeaking = consecutiveSpeakingMsRef.current >= 300;
-      setIsSpeaking(activelySpeaking);
+      setIsSpeaking(speakingNow);
 
-      if (activelySpeaking) {
-         speakingDurationMsRef.current += 100;
+      if (speakingNow) {
+        setSpeakingDurationMs((prev) => prev + 100);
       }
     };
 
-    // Exactly 100ms interval mapping
     intervalRef.current = window.setInterval(updateVolume, 100);
 
     return () => {
@@ -93,6 +94,5 @@ export const useAudioAnalyzer = ({
     };
   }, [stream, fftSize, smoothingTimeConstant]);
 
-  // eslint-disable-next-line react-hooks/refs
-  return { volume, isSpeaking, speakingDurationMs: speakingDurationMsRef.current };
+  return { volume, isSpeaking, speakingDurationMs };
 };

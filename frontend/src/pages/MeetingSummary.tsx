@@ -45,7 +45,7 @@ const MeetingSummaryPage = () => {
       try {
         const res = await api.get(`/meetings/${id}/summary`);
         setData(res.data);
-        if (res.data?.summary?.status && ['PENDING', 'PROCESSING'].includes(res.data.summary.status)) {
+        if (res.data?.summary?.status && ['PENDING', 'PROCESSING', 'RETRYABLE'].includes(res.data.summary.status)) {
           timer = setTimeout(fetchSummary, 2000);
         }
       } catch (err) {
@@ -78,9 +78,10 @@ const MeetingSummaryPage = () => {
     if (!data?.summary) return;
     const summaryText = data.summary.summaryText || data.summary.summary || 'Summary in progress...';
     const decisions = (data.summary.decisions || []).map(d => `• ${d}`).join('\n') || 'None recorded';
-    const actions = (data.summary.actionItems || []).map((item: any) => {
+    const actions = (data.summary.actionItems || []).map((rawItem: { task: string; owner: string; deadline: string } | string) => {
+      let item = rawItem;
       if (typeof item === 'string') {
-        try { item = JSON.parse(item); } catch { return `• ${item}`; }
+        try { item = JSON.parse(item) as { task: string; owner: string; deadline: string }; } catch { return `• ${item}`; }
       }
       return `• [ ] ${item.task} (Owner: ${item.owner || 'Unassigned'}, Due: ${item.deadline || 'Next sync'})`;
     }).join('\n') || 'None recorded';
@@ -168,7 +169,7 @@ const MeetingSummaryPage = () => {
               <p className="text-nexus-muted text-sm flex items-center gap-2">
                 {data.summary.modelUsed ? `Generated via ${data.summary.modelUsed}` : 'Generated via Google Gemini'}
                 <span className="text-[10px] bg-nexus-surface px-2 py-0.5 rounded-pill border border-nexus-border text-nexus-cyan font-mono">
-                  {data.summary.modelUsed?.startsWith('gemini/') ? 'Gemini 3.8 Flash' : 'AI-Debrief'}
+                  {data.summary.modelUsed || 'AI-Debrief'}
                 </span>
               </p>
             </div>
@@ -197,7 +198,9 @@ const MeetingSummaryPage = () => {
                 Executive Summary
               </h2>
               <p className="text-nexus-text/85 leading-relaxed text-body">
-                {data.summary.summaryText || data.summary.summary || 'Summary generation in progress...'}
+                {data.summary.status === 'FAILED'
+                  ? 'Summary generation failed after bounded retries. Please check the raw transcript below.'
+                  : (data.summary.summaryText || data.summary.summary || 'Summary generation in progress...')}
               </p>
             </div>
 
@@ -228,18 +231,19 @@ const MeetingSummaryPage = () => {
                 Action Items
               </h2>
               {(() => {
-                const items = (data.summary.actionItems || []).map((item: any) => {
-                  if (typeof item === 'string') {
-                    try { return JSON.parse(item); } catch { return { task: item, owner: 'Unassigned', deadline: 'Next sync' }; }
+                type ActionItem = { task: string; owner: string; deadline: string };
+                const items: ActionItem[] = (data.summary.actionItems || []).map((rawItem: ActionItem | string) => {
+                  if (typeof rawItem === 'string') {
+                    try { return JSON.parse(rawItem) as ActionItem; } catch { return { task: rawItem, owner: 'Unassigned', deadline: 'Next sync' }; }
                   }
-                  return item;
+                  return rawItem;
                 });
                 if (items.length === 0) {
                   return <p className="text-nexus-muted text-sm italic">No action items detected.</p>;
                 }
                 return (
                   <div className="space-y-3">
-                    {items.map((item: any, i: number) => (
+                    {items.map((item, i) => (
                       <div key={i} className="flex items-center justify-between p-3 bg-nexus-bg rounded-card border border-nexus-border">
                         <div className="flex items-center gap-3">
                           <div className="w-7 h-7 rounded-full bg-nexus-primary/15 text-nexus-primary flex items-center justify-center font-medium text-xs">

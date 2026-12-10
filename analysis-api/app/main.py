@@ -15,8 +15,9 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 
 # We are no longer importing MongoDB connection logic.
 # Postgres (Timescale) and Redis will be connected here as needed later.
-from app.routers import focus, analytics, telemetry, rooms, webhooks, ai
+from app.routers import focus, analytics, telemetry, webhooks, ai
 from app.utils.timescale_writer import init_timescale, close_pool
+from app.utils.app_db import close_app_pool
 import redis.asyncio as redis
 
 # Global Connections
@@ -26,6 +27,15 @@ redis_client = None
 async def lifespan(app: FastAPI):
     """Startup and shutdown lifecycle."""
     global redis_client
+
+    # Fail closed if critical environment variables are missing
+    required_env_vars = ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "JWT_SECRET", "INTERNAL_API_TOKEN"]
+    missing_vars = [var for var in required_env_vars if not os.getenv(var)]
+    if missing_vars:
+        msg = f"FATAL: Missing required environment variables: {', '.join(missing_vars)}. Service failing closed."
+        logging.critical(msg)
+        raise RuntimeError(msg)
+
     # Initialize TimescaleDB tables and hypertables
     try:
         await init_timescale()
@@ -48,6 +58,7 @@ async def lifespan(app: FastAPI):
         await redis_client.aclose()
         print("Redis connection closed.")
     await close_pool()
+    await close_app_pool()
 
 def get_redis(request: Request):
     """Dependency to inject the Redis connection pool into routers."""
@@ -119,7 +130,6 @@ async def health_ready():
 
 # Routers
 app.include_router(telemetry.router, prefix="/api/telemetry", tags=["Telemetry Ingress"])
-app.include_router(rooms.router, prefix="/api/rooms", tags=["Rooms (WebRTC)"])
 app.include_router(focus.router, prefix="/api/focus", tags=["Focus Detection"])
 
 app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])

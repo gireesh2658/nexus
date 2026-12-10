@@ -253,6 +253,25 @@ const Settings = () => {
                 <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
               </label>
             </div>
+
+            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
+              <div>
+                <h4 className="font-medium text-sm text-white">Facial Expression Overlay (Opt-In)</h4>
+                <p className="text-xs text-nexus-muted mt-1">Display local facial expression indicator on your tile (loads client-side models only when enabled).</p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  defaultChecked={localStorage.getItem('nexus_emotion_opt_in') === 'true'}
+                  onChange={(e) => {
+                    localStorage.setItem('nexus_emotion_opt_in', e.target.checked ? 'true' : 'false');
+                    toast.success(e.target.checked ? 'Expression indicator enabled' : 'Expression indicator disabled');
+                  }}
+                />
+                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
+              </label>
+            </div>
           </div>
         </div>
       )}

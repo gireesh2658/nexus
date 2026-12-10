@@ -14,6 +14,7 @@ interface CreateMeetingModalProps {
     scheduledAt: string;
     scheduledDurationMins: number;
     description?: string;
+    waitingRoomEnabled?: boolean;
   }) => Promise<void>;
 }
 
@@ -22,6 +23,7 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({ isOpen, 
   const [title, setTitle] = useState('');
   const [participants, setParticipants] = useState('');
   const [durationMins, setDurationMins] = useState(60);
+  const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false);
 
   // Default scheduled time: next nearest 15-minute slot in local timezone
   const getInitialScheduledTime = () => {
@@ -57,6 +59,7 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({ isOpen, 
     setParticipants('');
     setErrors({});
     setMeetingType('instant');
+    setWaitingRoomEnabled(false);
     setScheduledDateTime(getInitialScheduledTime());
     onClose();
   };
@@ -101,10 +104,12 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({ isOpen, 
         participantUsernames: usernames,
         scheduledAt: scheduledIso,
         scheduledDurationMins: durationMins,
+        waitingRoomEnabled,
       });
       handleClose();
-    } catch (err: any) {
-      const apiError = err.response?.data?.error || err.message || 'Failed to create meeting';
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
+      const apiError = axiosErr.response?.data?.error || axiosErr.message || 'Failed to create meeting';
       toast.error(apiError);
     } finally {
       setIsLoading(false);
@@ -200,6 +205,20 @@ export const CreateMeetingModal: React.FC<CreateMeetingModalProps> = ({ isOpen, 
             ))}
           </div>
         </div>
+
+        <label className="flex items-center justify-between p-3 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
+          <div>
+            <div className="text-sm font-medium text-white">Enable Waiting Room</div>
+            <div className="text-xs text-nexus-muted">Host must admit invited participants before entry</div>
+          </div>
+          <input
+            type="checkbox"
+            checked={waitingRoomEnabled}
+            onChange={(e) => setWaitingRoomEnabled(e.target.checked)}
+            disabled={isLoading}
+            className="w-4 h-4 accent-nexus-primary"
+          />
+        </label>
 
         <div className="flex gap-3 justify-end mt-4">
           <Button type="button" variant="ghost" onClick={handleClose} disabled={isLoading}>
