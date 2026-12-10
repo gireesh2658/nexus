@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import { useAuthStore } from '../store/authStore';
+import { refreshAccessToken } from './api';
 
 const SIGNAL_URL = import.meta.env.VITE_SIGNAL_URL || 'http://localhost:4000';
 
@@ -32,8 +33,14 @@ class SocketService {
       // Disconnected
     });
 
-    this.socket.on('auth-error', (data: { error: string }) => {
+    this.socket.on('auth-error', async (data: { reason?: string; error: string }) => {
       console.error('[SocketService] Auth error:', data.error);
+      if (data.reason === 'token-expired') {
+        const newToken = await refreshAccessToken();
+        if (newToken && this.socket) {
+          this.socket.connect();
+        }
+      }
     });
 
     return this.socket;

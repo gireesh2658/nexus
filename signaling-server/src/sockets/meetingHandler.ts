@@ -49,7 +49,7 @@ export const setupMeetingHandler = (io: Server): void => {
     try {
       const decoded = jwt.verify(token, jwtConfig.publicKey, {
         algorithms: [jwtConfig.algorithm],
-      }) as { userId: string; jti?: string; typ?: string };
+      }) as { userId: string; jti?: string; typ?: string; exp?: number };
 
       if (decoded.typ !== 'access') {
         return next(new Error('Authentication error: Invalid token type. Access token required.'));
@@ -80,6 +80,7 @@ export const setupMeetingHandler = (io: Server): void => {
       }
 
       socket.data.user = dbUser;
+      socket.data.tokenExp = decoded.exp;
       next();
     } catch (err: any) {
       return next(new Error('Authentication error: Invalid or expired token'));
@@ -87,82 +88,42 @@ export const setupMeetingHandler = (io: Server): void => {
   });
 
   io.on('connection', async (socket: Socket) => {
-    let user = socket.data.user;
-
-    // Fallback if io.use was bypassed in certain environments
+    const user = socket.data.user;
     if (!user) {
-      const token = socket.handshake.auth?.token;
-      if (!token) {
-        socket.emit('auth-error', { error: 'No token provided' });
-        socket.disconnect(true);
-        return;
-      }
-
-      let userId: string;
-      let jti: string | undefined;
-      try {
-        const decoded = jwt.verify(token, jwtConfig.publicKey, {
-          algorithms: [jwtConfig.algorithm],
-        }) as { userId: string; jti?: string; typ?: string };
-
-        if (decoded.typ !== 'access') {
-          socket.emit('auth-error', { error: 'Invalid token type. Access token required.' });
-          socket.disconnect(true);
-          return;
-        }
-
-        userId = decoded.userId;
-        jti = decoded.jti;
-      } catch {
-        socket.emit('auth-error', { error: 'Invalid or expired token' });
-        socket.disconnect(true);
-        return;
-      }
-
-      if (jti && redis1 && isRedisAvailable()) {
-        try {
-          const blacklisted = await redis1.get(`bl_${jti}`);
-          if (blacklisted) {
-            socket.emit('auth-error', { error: 'Token has been revoked.' });
-            socket.disconnect(true);
-            return;
-          }
-        } catch (err) {
-          console.warn('[Socket] Redis error checking token revocation:', err);
-        }
-      }
-
-      try {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: userId },
-          select: { id: true, name: true, username: true, avatarColor: true, role: true, isActive: true }
-        });
-
-        if (!dbUser) {
-          socket.emit('auth-error', { error: 'User not found' });
-          socket.disconnect(true);
-          return;
-        }
-
-        if (!dbUser.isActive) {
-          socket.emit('auth-error', { error: 'Account deactivated' });
-          socket.disconnect(true);
-          return;
-        }
-
-        user = dbUser;
-        socket.data.user = dbUser;
-      } catch (err) {
-        socket.emit('auth-error', { error: 'Failed to authenticate socket' });
-        socket.disconnect(true);
-        return;
-      }
+      socket.emit('auth-error', { error: 'Not authenticated' });
+      socket.disconnect(true);
+      return;
     }
+
+    let expiryTimer: NodeJS.Timeout | null = null;
+    if (socket.data.tokenExp) {
+      const msUntilExpiry = (socket.data.tokenExp * 1000) - Date.now();
+      if (msUntilExpiry <= 0) {
+        socket.emit('auth-error', { reason: 'token-expired', error: 'Token has expired' });
+        socket.disconnect(true);
+        return;
+      }
+      expiryTimer = setTimeout(() => {
+        socket.emit('auth-error', { reason: 'token-expired', error: 'Token has expired' });
+        socket.disconnect(true);
+      }, msUntilExpiry);
+    }
+
+    socket.on('disconnect', () => {
+      if (expiryTimer) {
+        clearTimeout(expiryTimer);
+        expiryTimer = null;
+      }
+    });
 
     const userId = user.id;
     socket.join(`user:${userId}`);
 
     socket.on('join-room', async (data: { meetingId: string; roomCode?: string }) => {
+      if (!data || typeof data.meetingId !== 'string') {
+        socket.emit('join-error', { error: 'Invalid meetingId' });
+        return;
+      }
       const { meetingId, roomCode } = data;
       const username = user.username;
       const name = user.name;
@@ -416,7 +377,7 @@ export const setupMeetingHandler = (io: Server): void => {
       await prisma.meeting.update({
         where: { id: room.meetingId },
         data: { isLocked: data.isLocked }
-      }).catch(err => console.error('[Meeting] Failed to persist isLocked:', err));
+      }).catch((err: unknown) => console.error('[Meeting] Failed to persist isLocked:', err));
       io.to(`meeting:${room.meetingId}`).emit('meeting-locked-state', { isLocked: data.isLocked });
     });
 
