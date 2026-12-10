@@ -45,7 +45,7 @@ const MeetingSummaryPage = () => {
       try {
         const res = await api.get(`/meetings/${id}/summary`);
         setData(res.data);
-        if (res.data?.summary?.status && ['PENDING', 'PROCESSING'].includes(res.data.summary.status)) {
+        if (res.data?.summary?.status && ['PENDING', 'PROCESSING', 'RETRYABLE'].includes(res.data.summary.status)) {
           timer = setTimeout(fetchSummary, 2000);
         }
       } catch (err) {
@@ -168,7 +168,7 @@ const MeetingSummaryPage = () => {
               <p className="text-nexus-muted text-sm flex items-center gap-2">
                 {data.summary.modelUsed ? `Generated via ${data.summary.modelUsed}` : 'Generated via Google Gemini'}
                 <span className="text-[10px] bg-nexus-surface px-2 py-0.5 rounded-pill border border-nexus-border text-nexus-cyan font-mono">
-                  {data.summary.modelUsed?.startsWith('gemini/') ? 'Gemini 3.8 Flash' : 'AI-Debrief'}
+                  {data.summary.modelUsed || 'AI-Debrief'}
                 </span>
               </p>
             </div>
@@ -197,7 +197,9 @@ const MeetingSummaryPage = () => {
                 Executive Summary
               </h2>
               <p className="text-nexus-text/85 leading-relaxed text-body">
-                {data.summary.summaryText || data.summary.summary || 'Summary generation in progress...'}
+                {data.summary.status === 'FAILED'
+                  ? 'Summary generation failed after bounded retries. Please check the raw transcript below.'
+                  : (data.summary.summaryText || data.summary.summary || 'Summary generation in progress...')}
               </p>
             </div>
 

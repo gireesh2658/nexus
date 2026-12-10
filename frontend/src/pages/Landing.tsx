@@ -47,7 +47,7 @@ const Landing = () => {
           </h1>
 
           <p className="text-xl text-nexus-muted mb-10 max-w-2xl mx-auto">
-            Beyond video conferencing. Nexus brings real-time focus detection, zero-trust security, and automated abuse moderation to your crucial conversations.
+            Beyond video conferencing. Nexus brings real-time focus detection, zero-trust invitations, and live AI captions with structured Gemini debriefs.
           </p>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
@@ -84,8 +84,8 @@ const Landing = () => {
           />
           <FeatureCard 
             icon={<Video className="w-8 h-8 text-pink-500" />}
-            title="Automated Moderation"
-            description="Whisper & DistilBERT detect toxicity in real-time. Warn-first 3-strike protocol keeps meetings safe."
+            title="Live Captions & Debriefs"
+            description="Multilingual Faster-Whisper transcription streams closed captions in real time and powers structured Google Gemini meeting debriefs."
           />
         </motion.div>
       </main>

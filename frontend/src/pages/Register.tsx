@@ -149,19 +149,6 @@ const Register = () => {
               error={errors.confirmPassword}
             />
 
-            <div>
-              <label className="block text-sm font-medium text-nexus-muted mb-1">Role</label>
-              <select
-                name="role"
-                value={formData.role}
-                onChange={handleChange}
-                className="w-full bg-black/40 border border-nexus-border rounded-xl px-4 py-3 text-white focus:outline-none focus:border-nexus-primary focus:ring-1 focus:ring-nexus-primary transition-all appearance-none"
-              >
-                <option value="participant">Participant</option>
-                <option value="host">Host</option>
-              </select>
-            </div>
-
             <Button 
               type="submit" 
               isLoading={isLoading}

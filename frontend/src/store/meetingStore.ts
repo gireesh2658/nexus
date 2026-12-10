@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Meeting } from '../types';
 
-interface PeerParticipant {
+export interface PeerParticipant {
   userId: string;
   username: string;
   name: string;
@@ -11,21 +11,54 @@ interface PeerParticipant {
   joinedAt?: Date;
 }
 
+export interface WaitingParticipant {
+  userId: string;
+  username: string;
+  name: string;
+  avatarColor: string;
+}
+
+export interface LocalTelemetrySnapshot {
+  focusScore: number;
+  engagementScore: number;
+  isSpeaking: boolean;
+  isLookingAway: boolean;
+  volume: number;
+  updatedAt: number;
+}
+
+export interface TranscriptLine {
+  id: string;
+  userId: string;
+  userName: string;
+  text: string;
+  isFinal: boolean;
+  timestamp: string;
+}
+
 interface MeetingState {
   currentMeeting: Meeting | null;
   activeParticipants: Record<string, PeerParticipant>;
+  waitingParticipants: Record<string, WaitingParticipant>;
   roomScores: Record<string, number>;
+  localTelemetry: LocalTelemetrySnapshot | null;
+  liveTranscript: TranscriptLine[];
   isMicMuted: boolean;
   isCameraOff: boolean;
   liveSubtitles: Record<string, string>;
   activePanel: 'chat' | 'whiteboard' | 'participants' | 'transcript' | 'intelligence' | 'none';
   consentGiven: boolean;
-  
+
   setCurrentMeeting: (meeting: Meeting | null) => void;
   addParticipant: (p: PeerParticipant) => void;
   removeParticipant: (userId: string) => void;
+  setWaitingList: (list: WaitingParticipant[]) => void;
+  addWaitingParticipant: (p: WaitingParticipant) => void;
+  removeWaitingParticipant: (userId: string) => void;
   setParticipantStream: (userId: string, stream: MediaStream) => void;
   updateScores: (scores: Record<string, number>) => void;
+  setLocalTelemetry: (snapshot: LocalTelemetrySnapshot) => void;
+  appendTranscriptLine: (line: TranscriptLine) => void;
   toggleMic: () => void;
   toggleCamera: () => void;
   setLiveSubtitle: (userId: string, text: string) => void;
@@ -38,7 +71,10 @@ interface MeetingState {
 export const useMeetingStore = create<MeetingState>((set) => ({
   currentMeeting: null,
   activeParticipants: {},
+  waitingParticipants: {},
   roomScores: {},
+  localTelemetry: null,
+  liveTranscript: [],
   isMicMuted: false,
   isCameraOff: false,
   liveSubtitles: {},
@@ -48,35 +84,73 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   setActivePanel: (panel) => set((state) => ({ activePanel: state.activePanel === panel ? 'none' : panel })),
   setConsentGiven: (c) => set({ consentGiven: c }),
   setCurrentMeeting: (meeting) => set({ currentMeeting: meeting }),
-  
+
   addParticipant: (p) => set((state) => ({
     activeParticipants: { ...state.activeParticipants, [p.userId]: { ...state.activeParticipants[p.userId], ...p } }
   })),
-  
+
   removeParticipant: (userId) => set((state) => {
     const updated = { ...state.activeParticipants };
     if (updated[userId]) {
       updated[userId] = { ...updated[userId], leaving: true } as unknown as PeerParticipant;
     }
-    // Note: The actual deletion from the store will be handled by the component after the fade-out animation
     return { activeParticipants: updated };
   }),
 
+  setWaitingList: (list) => set(() => {
+    const map: Record<string, WaitingParticipant> = {};
+    list.forEach((p) => { map[p.userId] = p; });
+    return { waitingParticipants: map };
+  }),
+
+  addWaitingParticipant: (p) => set((state) => ({
+    waitingParticipants: { ...state.waitingParticipants, [p.userId]: p }
+  })),
+
+  removeWaitingParticipant: (userId) => set((state) => {
+    const updated = { ...state.waitingParticipants };
+    delete updated[userId];
+    return { waitingParticipants: updated };
+  }),
+
   setParticipantStream: (userId, stream) => set((state) => ({
-    activeParticipants: { 
-      ...state.activeParticipants, 
-      [userId]: { ...state.activeParticipants[userId], stream } 
+    activeParticipants: {
+      ...state.activeParticipants,
+      [userId]: { ...state.activeParticipants[userId], stream }
     }
   })),
 
   updateScores: (scores) => set((state) => {
     const updatedParticipants = { ...state.activeParticipants };
-    Object.entries(scores).forEach(([userId, score]) => {
-      if (updatedParticipants[userId]) {
-        updatedParticipants[userId].focusScore = score;
+    const mergedScores = { ...state.roomScores, ...scores };
+    Object.entries(scores).forEach(([idOrUsername, score]) => {
+      if (updatedParticipants[idOrUsername]) {
+        updatedParticipants[idOrUsername].focusScore = score;
+      } else {
+        const match = Object.values(updatedParticipants).find((p) => p.username === idOrUsername);
+        if (match) {
+          match.focusScore = score;
+          mergedScores[match.userId] = score;
+        }
       }
     });
-    return { roomScores: scores, activeParticipants: updatedParticipants };
+    return { roomScores: mergedScores, activeParticipants: updatedParticipants };
+  }),
+
+  setLocalTelemetry: (snapshot) => set({ localTelemetry: snapshot }),
+
+  appendTranscriptLine: (line) => set((state) => {
+    if (!line.isFinal) {
+      const idx = state.liveTranscript.findLastIndex((l) => l.userId === line.userId && !l.isFinal);
+      if (idx >= 0) {
+        const copy = [...state.liveTranscript];
+        copy[idx] = line;
+        return { liveTranscript: copy };
+      }
+      return { liveTranscript: [...state.liveTranscript, line] };
+    }
+    const filtered = state.liveTranscript.filter((l) => !(l.userId === line.userId && !l.isFinal));
+    return { liveTranscript: [...filtered, line].slice(-200) };
   }),
 
   toggleMic: () => set((state) => ({ isMicMuted: !state.isMicMuted })),
@@ -92,5 +166,15 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     return { liveSubtitles: updated };
   }),
 
-  clearMeeting: () => set({ currentMeeting: null, activeParticipants: {}, roomScores: {}, liveSubtitles: {}, isMicMuted: false, isCameraOff: false })
+  clearMeeting: () => set({
+    currentMeeting: null,
+    activeParticipants: {},
+    waitingParticipants: {},
+    roomScores: {},
+    localTelemetry: null,
+    liveTranscript: [],
+    liveSubtitles: {},
+    isMicMuted: false,
+    isCameraOff: false,
+  })
 }));

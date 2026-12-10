@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useDataChannel } from '@livekit/components-react';
 import type { ReceivedDataMessage } from '@livekit/components-core';
+import { useMeetingStore } from '../store/meetingStore';
 
 interface Caption {
   id: string;
@@ -27,14 +28,23 @@ export const ClosedCaptions: React.FC = () => {
 
         if (!data || !data.text) return;
 
-        setCaptions((prev) => {
-          const newCaption: Caption = {
-            id: `${data.participant_id || 'speaker'}-${data.timestamp || Date.now()}`,
-            participant_id: data.participant_id || 'Speaker',
-            text: data.text,
-            timestamp: data.timestamp || Date.now()
-          };
+        const newCaption: Caption = {
+          id: `${data.participant_id || 'speaker'}-${data.timestamp || Date.now()}`,
+          participant_id: data.participant_id || 'Speaker',
+          text: data.text,
+          timestamp: data.timestamp || Date.now()
+        };
 
+        useMeetingStore.getState().appendTranscriptLine({
+          id: newCaption.id,
+          userId: newCaption.participant_id,
+          userName: newCaption.participant_id,
+          text: newCaption.text,
+          isFinal: true,
+          timestamp: new Date(newCaption.timestamp).toISOString(),
+        });
+
+        setCaptions((prev) => {
           // Maintain a rolling state of the last 3 spoken sentences
           const updated = [...prev, newCaption];
           return updated.slice(Math.max(updated.length - 3, 0));

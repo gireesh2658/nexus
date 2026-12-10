@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 
 const SocketListener = () => {
   const { localParticipant } = useLocalParticipant();
-  const { addParticipant, removeParticipant } = useMeetingStore();
+  const { addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant } = useMeetingStore();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -23,12 +23,11 @@ const SocketListener = () => {
       }
     };
 
-    const handleMeetingLocked = () => {
-      toast('The host has locked the meeting.', { icon: '🔒', id: 'lock' });
+    const handleMeetingLocked = (data?: { isLocked?: boolean }) => {
+      toast(data?.isLocked === false ? 'The host has unlocked the meeting.' : 'The host has locked the meeting.', { icon: '🔒', id: 'lock' });
     };
 
     const handleUserJoined = (data: { participants?: Array<{userId: string, username: string, name: string, avatarColor: string, joinedAt: string}>, userId: string, name?: string }) => {
-       // Sync participants list to store
        if (data.participants) {
          data.participants.forEach((p) => {
            addParticipant({
@@ -40,6 +39,9 @@ const SocketListener = () => {
            });
          });
        }
+       if (data.userId) {
+         removeWaitingParticipant(data.userId);
+       }
        if (data.userId !== localParticipant.identity) {
          toast.success(`${data.name || 'A user'} joined the meeting.`);
        }
@@ -47,6 +49,7 @@ const SocketListener = () => {
 
     const handleUserLeft = (data: { userId: string, username?: string }) => {
        removeParticipant(data.userId);
+       removeWaitingParticipant(data.userId);
        toast(`${data.username || 'A user'} left the meeting.`, { icon: '👋' });
     };
 
@@ -55,9 +58,25 @@ const SocketListener = () => {
        navigate('/dashboard');
     };
 
-    const handleParticipantWaiting = (data: { name: string }) => {
+    const handleParticipantWaiting = (data: { userId: string; username: string; name: string; avatarColor?: string }) => {
+       addWaitingParticipant({
+         userId: data.userId,
+         username: data.username,
+         name: data.name,
+         avatarColor: data.avatarColor || '#3B82F6',
+       });
        toast(`${data.name} is waiting to join.`, { icon: '👀', duration: 5000 });
-       // Could dispatch an event to the store to show waiting room badge
+    };
+
+    const handleWaitingList = (list: Array<{ userId: string; username: string; name: string; avatarColor?: string }>) => {
+       setWaitingList(
+         (list || []).map((w) => ({
+           userId: w.userId,
+           username: w.username,
+           name: w.name,
+           avatarColor: w.avatarColor || '#3B82F6',
+         }))
+       );
     };
 
     socket.on('force-mute', handleForceMute);
@@ -66,6 +85,7 @@ const SocketListener = () => {
     socket.on('user-left', handleUserLeft);
     socket.on('force-remove', handleForceRemove);
     socket.on('participant-waiting', handleParticipantWaiting);
+    socket.on('waiting-list', handleWaitingList);
 
     return () => {
       socket.off('force-mute', handleForceMute);
@@ -74,8 +94,9 @@ const SocketListener = () => {
       socket.off('user-left', handleUserLeft);
       socket.off('force-remove', handleForceRemove);
       socket.off('participant-waiting', handleParticipantWaiting);
+      socket.off('waiting-list', handleWaitingList);
     };
-  }, [localParticipant, addParticipant, removeParticipant, navigate]);
+  }, [localParticipant, addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant, navigate]);
 
   return null;
 };

@@ -35,6 +35,8 @@ export interface Meeting {
   actualDurationSecs?: number;
   analyticsEnabled: boolean;
   moderationEnabled: boolean;
+  waitingRoomEnabled?: boolean;
+  myStatus?: 'pending' | 'accepted' | 'declined' | 'removed' | 'no_show' | null;
   roomCode: string;
   createdAt: string;
 }
