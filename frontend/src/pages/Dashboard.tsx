@@ -59,6 +59,7 @@ const Dashboard = () => {
     scheduledAt: string;
     scheduledDurationMins: number;
     description?: string;
+    waitingRoomEnabled?: boolean;
   }) => {
     const res = await meetingService.createMeeting(data);
     toast.success('Meeting created successfully');
@@ -150,7 +151,7 @@ const Dashboard = () => {
       {/* Schedule Section */}
       <motion.div variants={itemVariants}>
         <h2 className="text-label-sm text-nexus-muted uppercase tracking-wider mb-4 flex items-center gap-2">
-          <Calendar className="w-4 h-4" /> Today's schedule
+          <Calendar className="w-4 h-4" /> Upcoming schedule
         </h2>
         
         {isLoading ? (

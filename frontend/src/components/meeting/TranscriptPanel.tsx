@@ -1,49 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { socketService } from '../../services/socket';
 import { FileText, Radio } from 'lucide-react';
-
-interface TranscriptLine {
-  id: string;
-  userId: string;
-  userName: string;
-  text: string;
-  isFinal: boolean;
-  timestamp: string;
-}
+import { useMeetingStore, type TranscriptLine } from '../../store/meetingStore';
 
 const TranscriptPanel: React.FC = () => {
-  const [lines, setLines] = useState<TranscriptLine[]>([]);
+  const lines = useMeetingStore((state) => state.liveTranscript);
+  const appendTranscriptLine = useMeetingStore((state) => state.appendTranscriptLine);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const socket = socketService.getSocket();
     if (!socket) return;
 
-    const handleTranscript = (data: TranscriptLine) => {
-      setLines(prev => {
-        // If it's interim, try to update the existing interim line for that user
-        if (!data.isFinal) {
-          const newLines = [...prev];
-          const lastIndex = newLines.findLastIndex(l => l.userId === data.userId && !l.isFinal);
-          if (lastIndex >= 0) {
-            newLines[lastIndex] = { ...data, id: Date.now().toString() };
-            return newLines;
-          }
-        } else {
-          // If final, remove the interim line and push the final one
-          const newLines = prev.filter(l => !(l.userId === data.userId && !l.isFinal));
-          return [...newLines, { ...data, id: Date.now().toString() }];
-        }
-        return [...prev, { ...data, id: Date.now().toString() }];
+    const handleTranscript = (data: Omit<TranscriptLine, 'id'>) => {
+      appendTranscriptLine({
+        ...data,
+        id: `${data.userId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       });
     };
 
     socket.on('live-transcript', handleTranscript);
-
     return () => {
       socket.off('live-transcript', handleTranscript);
     };
-  }, []);
+  }, [appendTranscriptLine]);
 
   useEffect(() => {
     if (containerRef.current) {
@@ -64,7 +44,7 @@ const TranscriptPanel: React.FC = () => {
         </div>
       </div>
 
-      <div 
+      <div
         ref={containerRef}
         className="flex-1 overflow-y-auto p-4 space-y-4 scrollbar-thin scrollbar-thumb-white/10"
       >

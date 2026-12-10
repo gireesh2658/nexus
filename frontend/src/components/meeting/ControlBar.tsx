@@ -52,7 +52,6 @@ const ControlBar: React.FC<ControlBarProps> = ({ isHost: propIsHost }) => {
       // 2. Emit established socket leave-room event
       socketService.getSocket()?.emit('leave-room', {
         meetingId: targetId,
-        username: user?.username,
       });
 
       // 3. Clear transient meeting state

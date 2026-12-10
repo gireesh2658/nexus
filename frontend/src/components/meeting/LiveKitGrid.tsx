@@ -3,8 +3,10 @@ import { useTracks, useLocalParticipant, type TrackReferenceOrPlaceholder } from
 import { Track } from 'livekit-client';
 import VideoTile from './VideoTile';
 import { socketService } from '../../services/socket';
+import { useMeetingStore } from '../../store/meetingStore';
 
 const LiveKitGrid: React.FC = () => {
+  const roomScores = useMeetingStore((state) => state.roomScores);
   const cameraTracks = useTracks(
     [{ source: Track.Source.Camera, withPlaceholder: true }],
     { onlySubscribed: false }
@@ -66,7 +68,8 @@ const LiveKitGrid: React.FC = () => {
           userId={trackRef.participant.identity}
           isLocal={isLocal && !hasScreenShare}
           isMuted={trackRef.publication?.isMuted}
-          score={undefined} 
+          isSpeaking={trackRef.participant.isSpeaking}
+          score={roomScores[trackRef.participant.identity]}
           isSpotlighted={isSpotlighted}
         />
       </div>

@@ -89,9 +89,6 @@ const MeetingRoom = () => {
         socket.emit('join-room', {
           meetingId: id,
           roomCode: id,
-          username: user?.username,
-          name: user?.name,
-          avatarColor: user?.avatarColor
         });
 
         socket.on('waiting-room-status', () => setMeetingState('waiting'));

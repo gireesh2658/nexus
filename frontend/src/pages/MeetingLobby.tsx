@@ -234,7 +234,7 @@ const MeetingLobby = () => {
                 </div>
               </div>
               <span className="text-sm text-nexus-muted group-hover:text-nexus-text transition-colors">
-                I consent to the collection of anonymized behavioral and visual data for focus and moderation analysis during this session.
+                I consent to collecting my identity-linked visual focus metrics, speech transcripts, and AI-generated meeting debriefs for this session.
               </span>
             </label>
           )}

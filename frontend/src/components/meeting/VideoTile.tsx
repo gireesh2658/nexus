@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMeetingAI } from '../../hooks/useMeetingAI';
 import { useMeetingStore } from '../../store/meetingStore';
+import { useAuthStore } from '../../store/authStore';
 import { socketService } from '../../services/socket';
 import { Brain, Volume2, MicOff, AlertCircle } from 'lucide-react';
 
@@ -11,26 +12,65 @@ interface VideoTileProps {
   userId: string;
   isLocal?: boolean;
   isMuted?: boolean;
+  isSpeaking?: boolean;
   score?: number;
   isSpotlighted?: boolean;
 }
 
-const VideoTile: React.FC<VideoTileProps> = ({ stream, name, userId, isLocal, isMuted, score, isSpotlighted }) => {
+const VideoTile: React.FC<VideoTileProps> = ({
+  stream,
+  name,
+  userId,
+  isLocal,
+  isMuted,
+  isSpeaking: remoteSpeaking = false,
+  score,
+  isSpotlighted
+}) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [activeReactions, setActiveReactions] = React.useState<{ id: number; emoji: string }[]>([]);
-  const token = localStorage.getItem('token') || '';
+  const token = useAuthStore((state) => state.token) || '';
+  const user = useAuthStore((state) => state.user);
   const meetingId = useMeetingStore((state) => state.currentMeeting?.id);
-  
-  // Only run AI if this is the local tile
+  const actualStartTimeStr = useMeetingStore((state) => state.currentMeeting?.actualStartTime);
+
   const consentGiven = useMeetingStore((state) => state.consentGiven);
-  
-  const aiStats = useMeetingAI({ 
-    stream: stream || null, 
-    enabled: !!isLocal && consentGiven,
+  const focusPrefEnabled = user?.aiPreferences?.focusDetection ?? true;
+  const emotionOptIn = (() => {
+    try { return localStorage.getItem('nexus_emotion_opt_in') === 'true'; } catch { return false; }
+  })();
+  const gridFit = (() => {
+    try {
+      const saved = localStorage.getItem('nexus_appearance_prefs');
+      return saved ? (JSON.parse(saved).gridFit as 'cover' | 'contain') || 'cover' : 'cover';
+    } catch { return 'cover'; }
+  })();
+
+  const aiEnabled = !!isLocal && consentGiven && focusPrefEnabled;
+
+  const aiStats = useMeetingAI({
+    stream: stream || null,
+    enabled: aiEnabled,
+    emotionOptIn,
+    actualStartTime: actualStartTimeStr ? new Date(actualStartTimeStr) : null,
     meetingId,
     token,
     userId
   });
+
+  // Publish local AI snapshot to store so TelemetryTracker streams authentic scores
+  useEffect(() => {
+    if (!isLocal) return;
+    useMeetingStore.getState().setLocalTelemetry({
+      focusScore: aiStats.focusScore,
+      engagementScore: aiStats.engagementScore,
+      isSpeaking: aiStats.isSpeaking,
+      isLookingAway: aiStats.isLookingAway,
+      volume: aiStats.volume,
+      updatedAt: Date.now(),
+    });
+    useMeetingStore.getState().updateScores({ [userId]: aiStats.focusScore });
+  }, [isLocal, userId, aiStats.focusScore, aiStats.engagementScore, aiStats.isSpeaking, aiStats.isLookingAway, aiStats.volume]);
 
   useEffect(() => {
     if (videoRef.current && stream && videoRef.current.srcObject !== stream) {
@@ -42,13 +82,13 @@ const VideoTile: React.FC<VideoTileProps> = ({ stream, name, userId, isLocal, is
     const socket = socketService.getSocket();
     if (!socket) return;
 
-    const handleReaction = (data: { userId: string; emoji: string }) => {
-      if (data.userId === userId) {
+    const handleReaction = (data: { userId?: string; username?: string; emoji: string }) => {
+      if (data.userId === userId || data.username === userId) {
         const id = Date.now() + Math.random();
         setActiveReactions(prev => [...prev, { id, emoji: data.emoji }]);
         setTimeout(() => {
           setActiveReactions(prev => prev.filter(r => r.id !== id));
-        }, 3000); // Remove after 3 seconds
+        }, 3000);
       }
     };
 
@@ -58,42 +98,31 @@ const VideoTile: React.FC<VideoTileProps> = ({ stream, name, userId, isLocal, is
     };
   }, [userId]);
 
-  // Use local AI score if local tile, else use provided score from network
   const displayScore = isLocal ? aiStats.engagementScore : score;
 
-  // STRICT ANTI-JITTER BORDER:
-  // Default (Not speaking): border-2 border-[rgba(255,255,255,0.04)]
-  // Active (Speaking): border-2 border-transparent presence-ring
   const getBorderTreatment = () => {
-    if (isSpotlighted) return 'border-2 border-nexus-warning shadow-matte-lg'; // Exception for spotlight
-    
-    // We infer active speaker status from aiStats if local, or if we had a remote prop (we use score>50 as proxy for speaking here just to show effect, ideally there's a isSpeaking prop)
-    // Actually, LiveKit provides isSpeaking. But since we don't have it passed in as a prop directly yet (besides aiStats for local), 
-    // let's use the local aiStats.isSpeaking for local. For remote, we'll assume not speaking for this exact component unless passed.
-    // For now:
-    const isSpeaking = isLocal ? aiStats.isSpeaking : false; // Note: to fully support remote, we need isSpeaking prop from LiveKitGrid.
-
-    if (isSpeaking) {
+    if (isSpotlighted) return 'border-2 border-nexus-warning shadow-matte-lg';
+    const speakingNow = isLocal ? aiStats.isSpeaking : remoteSpeaking;
+    if (speakingNow) {
       return 'border-2 border-transparent presence-ring';
     }
-    
     return 'border-2 border-[rgba(255,255,255,0.04)]';
   };
 
   return (
-    <motion.div 
+    <motion.div
       layout
       initial={{ opacity: 0, scale: 0.98 }}
       animate={{ opacity: 1, scale: 1 }}
       className={`relative rounded-card overflow-hidden bg-black ${getBorderTreatment()} aspect-video flex items-center justify-center group`}
     >
       {stream && stream.getVideoTracks().some(t => t.enabled) ? (
-        <video 
+        <video
           ref={videoRef}
           autoPlay
           playsInline
           muted={isLocal}
-          className={`w-full h-full object-cover ${isLocal ? 'scale-x-[-1]' : ''} ${aiStats.isLookingAway ? 'grayscale opacity-70' : ''} transition-all duration-500`}
+          className={`w-full h-full ${gridFit === 'contain' ? 'object-contain' : 'object-cover'} ${isLocal ? 'scale-x-[-1]' : ''} ${aiStats.isLookingAway ? 'grayscale opacity-70' : ''} transition-all duration-500`}
         />
       ) : (
         <div className="w-20 h-20 rounded-full bg-nexus-surface border border-nexus-border flex items-center justify-center text-3xl font-medium font-display text-nexus-muted">
@@ -101,17 +130,19 @@ const VideoTile: React.FC<VideoTileProps> = ({ stream, name, userId, isLocal, is
         </div>
       )}
 
-      {/* Local AI overlay (only visible for local user) */}
-      {isLocal && (
+      {/* Local AI overlay (only visible for local user when enabled) */}
+      {isLocal && aiEnabled && (
         <div className="absolute top-3 right-3 flex flex-col gap-2 z-10">
           <div className="px-2.5 py-1.5 rounded-lg video-label text-[10px] font-medium flex items-center gap-1.5 border border-transparent opacity-0 group-hover:opacity-100 transition-opacity text-white">
             <Brain className="w-3 h-3 text-nexus-primary" />
             <span>Focus: {aiStats.focusScore}%</span>
           </div>
-          <div className="px-2.5 py-1.5 rounded-lg video-label text-[10px] font-medium flex items-center gap-1.5 border border-transparent opacity-0 group-hover:opacity-100 transition-opacity text-white capitalize">
-            {aiStats.emotion === 'happy' ? '😊' : aiStats.emotion === 'neutral' ? '😐' : '🤔'}
-            <span>{aiStats.emotion}</span>
-          </div>
+          {emotionOptIn && (
+            <div className="px-2.5 py-1.5 rounded-lg video-label text-[10px] font-medium flex items-center gap-1.5 border border-transparent opacity-0 group-hover:opacity-100 transition-opacity text-white capitalize">
+              {aiStats.emotion === 'happy' ? '😊' : aiStats.emotion === 'neutral' ? '😐' : '🤔'}
+              <span>{aiStats.emotion}</span>
+            </div>
+          )}
         </div>
       )}
 
