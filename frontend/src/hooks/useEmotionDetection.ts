@@ -19,23 +19,25 @@ export const useEmotionDetection = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const intervalRef = useRef<number | null>(null);
 
-  // Load models on mount
+  // Load models ONLY when emotion detection is explicitly opted in and enabled
   useEffect(() => {
+    if (!enabled || isModelsLoaded) return;
+    let cancelled = false;
     const loadModels = async () => {
       try {
-        // Models need to be served from public directory or CDN
         const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
         await Promise.all([
           faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
           faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
         ]);
-        setIsModelsLoaded(true);
+        if (!cancelled) setIsModelsLoaded(true);
       } catch (err) {
         console.error('Failed to load face-api models', err);
       }
     };
     loadModels();
-  }, []);
+    return () => { cancelled = true; };
+  }, [enabled, isModelsLoaded]);
 
   useEffect(() => {
     if (!enabled || !isModelsLoaded || !stream || stream.getVideoTracks().length === 0) return;

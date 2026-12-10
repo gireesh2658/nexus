@@ -11,6 +11,7 @@ import os
 import logging
 import asyncpg
 from app.utils.timescale_writer import get_pool, clean_pg_url
+from app.utils.app_db import get_app_pool as _shared_get_app_pool
 
 import asyncio
 from datetime import datetime
@@ -18,17 +19,9 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_app_pool: asyncpg.Pool | None = None
 
 async def get_app_pool() -> asyncpg.Pool:
-    global _app_pool
-    if _app_pool is None:
-        app_db_url = os.getenv("APP_DATABASE_URL")
-        if not app_db_url:
-            raise ValueError("FATAL: APP_DATABASE_URL environment variable is missing.")
-        clean_url = clean_pg_url(app_db_url)
-        _app_pool = await asyncpg.create_pool(clean_url, min_size=1, max_size=5)
-    return _app_pool
+    return await _shared_get_app_pool()
 
 async def verify_meeting_access(meeting_id: str, user_payload: dict) -> tuple[str, str, bool]:
     """Verify user is host or participant in app DB.
