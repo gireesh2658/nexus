@@ -269,7 +269,13 @@ async def trigger_summarize(
     Initiates the background summarization task using Gemini API.
     """
     internal_token = os.getenv("INTERNAL_API_TOKEN")
-    if not internal_token or not x_internal_token or not secrets.compare_digest(x_internal_token, internal_token):
+    if not internal_token or not x_internal_token:
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing internal token")
+    try:
+        match = secrets.compare_digest(x_internal_token.encode("utf-8"), internal_token.encode("utf-8"))
+    except Exception:
+        match = False
+    if not match:
         raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing internal token")
 
     background_tasks.add_task(generate_summary_task, meeting_id)

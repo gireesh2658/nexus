@@ -170,5 +170,53 @@ class TestP0Authorization(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(data_host["participants"]), 1)
             self.assertEqual(data_host["participants"][0]["participant_id"], "member-user-2")
 
+            # Heatmap tests:
+            # Stranger gets 403
+            resp_hm_stranger = self.client.get(
+                f"/api/analytics/meeting/{meeting_id}/heatmap",
+                headers={"Authorization": f"Bearer {stranger_token}"}
+            )
+            self.assertEqual(resp_hm_stranger.status_code, 403)
+
+            # Member gets room-level heatmap (no participant_id)
+            mock_ts_conn.fetch.side_effect = [
+                [{"minute": "2026-11-22T10:01:00Z", "avg_score": 88.0}],
+            ]
+            resp_hm_member = self.client.get(
+                f"/api/analytics/meeting/{meeting_id}/heatmap",
+                headers={"Authorization": f"Bearer {member_token}"}
+            )
+            self.assertEqual(resp_hm_member.status_code, 200)
+            self.assertNotIn("participant_id", resp_hm_member.json()["heatmap"][0])
+
+            # Host gets per-participant heatmap
+            mock_ts_conn.fetch.side_effect = [
+                [{"participant_id": "member-user-2", "minute": "2026-11-22T10:01:00Z", "avg_score": 88.0}],
+            ]
+            resp_hm_host = self.client.get(
+                f"/api/analytics/meeting/{meeting_id}/heatmap",
+                headers={"Authorization": f"Bearer {host_token}"}
+            )
+            self.assertEqual(resp_hm_host.status_code, 200)
+            self.assertIn("participant_id", resp_hm_host.json()["heatmap"][0])
+
+            # Stream tests:
+            # Stranger gets 403
+            resp_stream_stranger = self.client.get(
+                f"/api/analytics/meeting/{meeting_id}/stream",
+                headers={"Authorization": f"Bearer {stranger_token}"}
+            )
+            self.assertEqual(resp_stream_stranger.status_code, 403)
+
+            # Error handling: TimescaleDB error returns generic 500, never str(e)
+            mock_ts_conn.fetch.side_effect = RuntimeError("sensitive_db_internal_error_details")
+            resp_err = self.client.get(
+                f"/api/analytics/meeting/{meeting_id}",
+                headers={"Authorization": f"Bearer {host_token}"}
+            )
+            self.assertEqual(resp_err.status_code, 500)
+            self.assertEqual(resp_err.json().get("detail"), "Internal server error")
+            self.assertNotIn("sensitive_db_internal_error_details", resp_err.text)
+
 if __name__ == "__main__":
     unittest.main()

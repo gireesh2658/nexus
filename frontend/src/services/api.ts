@@ -19,8 +19,32 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Single-flight refresh promise for concurrent 401s
+// Single-flight refresh promise for concurrent 401s or socket re-auth
 let refreshPromise: Promise<string | null> | null = null;
+
+export const refreshAccessToken = async (): Promise<string | null> => {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const { data } = await axios.post(
+          (import.meta.env.VITE_SIGNAL_URL || '') + '/api/auth/refresh',
+          {},
+          { withCredentials: true },
+        );
+        if (data.token) {
+          useAuthStore.getState().setToken(data.token);
+          return data.token as string;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+};
 
 // Response interceptor: auto-refresh on 401 with single-flight logic
 api.interceptors.response.use(
@@ -36,28 +60,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !original._retry) {
       original._retry = true;
 
-      if (!refreshPromise) {
-        refreshPromise = (async () => {
-          try {
-            const { data } = await axios.post(
-              (import.meta.env.VITE_SIGNAL_URL || '') + '/api/auth/refresh',
-              {},
-              { withCredentials: true },
-            );
-            if (data.token) {
-              useAuthStore.getState().setToken(data.token);
-              return data.token as string;
-            }
-            return null;
-          } catch {
-            return null;
-          } finally {
-            refreshPromise = null;
-          }
-        })();
-      }
-
-      const newToken = await refreshPromise;
+      const newToken = await refreshAccessToken();
       if (newToken) {
         original.headers.Authorization = `Bearer ${newToken}`;
         return api(original);
