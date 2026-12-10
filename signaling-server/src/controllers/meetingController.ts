@@ -4,7 +4,7 @@ import { AuthRequest } from '../middleware/authMiddleware';
 import { prisma } from '../config/db';
 import { AccessToken } from 'livekit-server-sdk';
 import { io } from '../server';
-import { isMeetingExpired, isValidStatusTransition, expireStaleMeetings, VALID_STATUSES } from '../services/meetingLifecycle';
+import { isMeetingExpired, isValidStatusTransition, expireStaleMeetings, VALID_STATUSES, triggerSummaryForMeeting } from '../services/meetingLifecycle';
 
 export const createMeeting = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -56,43 +56,45 @@ export const createMeeting = async (req: AuthRequest, res: Response): Promise<vo
 
     const roomCode = nanoid(12);
 
-    const meeting = await prisma.meeting.create({
-      data: {
-        title,
-        description: description || '',
-        hostId: req.user.id,
-        scheduledAt: new Date(scheduledAt),
-        scheduledDurationMins: duration,
-        status: 'scheduled',
-        analyticsEnabled: analyticsEnabled !== false,
-        moderationEnabled: moderationEnabled !== false,
-        waitingRoomEnabled: waitingRoomEnabled === true,
-        roomCode,
-      },
-    });
+    const populatedMeeting = await prisma.$transaction(async (tx) => {
+      const meeting = await tx.meeting.create({
+        data: {
+          title,
+          description: description || '',
+          hostId: req.user.id,
+          scheduledAt: new Date(scheduledAt),
+          scheduledDurationMins: duration,
+          status: 'scheduled',
+          analyticsEnabled: analyticsEnabled !== false,
+          moderationEnabled: moderationEnabled !== false,
+          waitingRoomEnabled: waitingRoomEnabled === true,
+          roomCode,
+        },
+      });
 
-    const participantDocs = users
-      .filter((user: any) => user.id !== req.user.id)
-      .map((user: any) => ({
+      const participantDocs = users
+        .filter((user: any) => user.id !== req.user.id)
+        .map((user: any) => ({
+          meetingId: meeting.id,
+          userId: user.id,
+          status: 'pending',
+          invitedAt: new Date(),
+        }));
+
+      // Add host as a participant too
+      participantDocs.push({
         meetingId: meeting.id,
-        userId: user.id,
-        status: 'pending',
+        userId: req.user.id,
+        status: 'accepted',
         invitedAt: new Date(),
-      }));
+      });
 
-    // Add host as a participant too
-    participantDocs.push({
-      meetingId: meeting.id,
-      userId: req.user.id,
-      status: 'accepted',
-      invitedAt: new Date(),
-    });
+      await tx.participant.createMany({ data: participantDocs });
 
-    await prisma.participant.createMany({ data: participantDocs });
-
-    const populatedMeeting = await prisma.meeting.findUnique({
-      where: { id: meeting.id },
-      include: { host: { select: { name: true, username: true, avatarColor: true } } }
+      return tx.meeting.findUnique({
+        where: { id: meeting.id },
+        include: { host: { select: { name: true, username: true, avatarColor: true } } }
+      });
     });
 
     res.status(201).json({ meeting: populatedMeeting });
@@ -109,16 +111,34 @@ export const getMyMeetings = async (req: AuthRequest, res: Response): Promise<vo
     // Proactive lifecycle sweep: expire any stale scheduled meetings
     await expireStaleMeetings();
 
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
     const skip = (page - 1) * limit;
     const filter = ((req.query.filter as string) || (req.query.type as string) || 'all').toLowerCase();
 
-    const hostedMeetingsRaw = await prisma.meeting.findMany({
+    const enrichMeeting = (m: any) => {
+      const participants = Array.isArray(m.participants) ? m.participants : [];
+      const participantUsernames = participants
+        .filter((p: any) => p.userId !== m.hostId && p.status !== 'removed')
+        .map((p: any) => p.user?.username)
+        .filter(Boolean);
+      const myRecord = participants.find((p: any) => p.userId === req.user.id);
+      const { participants: _omit, ...rest } = m;
+      return {
+        ...rest,
+        participantUsernames,
+        myStatus: myRecord?.status || null,
+      };
+    };
+
+    const hostedMeetingsRaw = (await prisma.meeting.findMany({
       where: { hostId: req.user.id },
-      include: { host: { select: { name: true, username: true, avatarColor: true } } },
+      include: {
+        host: { select: { name: true, username: true, avatarColor: true } },
+        participants: { select: { userId: true, status: true, user: { select: { username: true } } } },
+      },
       orderBy: { scheduledAt: 'desc' },
-    });
+    })).map(enrichMeeting);
 
     const participantRecords = await prisma.participant.findMany({
       where: { userId: req.user.id },
@@ -126,14 +146,17 @@ export const getMyMeetings = async (req: AuthRequest, res: Response): Promise<vo
     });
     const participantMeetingIds = participantRecords.map((p: any) => p.meetingId);
 
-    const invitedMeetingsRaw = await prisma.meeting.findMany({
+    const invitedMeetingsRaw = (await prisma.meeting.findMany({
       where: {
         id: { in: participantMeetingIds },
         hostId: { not: req.user.id },
       },
-      include: { host: { select: { name: true, username: true, avatarColor: true } } },
+      include: {
+        host: { select: { name: true, username: true, avatarColor: true } },
+        participants: { select: { userId: true, status: true, user: { select: { username: true } } } },
+      },
       orderBy: { scheduledAt: 'desc' },
-    });
+    })).map(enrichMeeting);
 
     const isUpcoming = (m: any) => (m.status === 'scheduled' || m.status === 'waiting' || m.status === 'active') && !isMeetingExpired(m);
     const isActive = (m: any) => m.status === 'active';
@@ -597,18 +620,8 @@ export const endMeeting = async (req: AuthRequest, res: Response): Promise<void>
       io.to(`meeting:${roomCode}`).emit('meeting-ended-by-host', endPayload);
     }
 
-    // Trigger AI summary asynchronously
-    const analysisApiUrl = process.env.VITE_ANALYSIS_URL ? process.env.VITE_ANALYSIS_URL.replace('ws://', 'http://') : 'http://localhost:8000';
-    fetch(`${analysisApiUrl}/api/ai/summarize/${canonicalMeetingId}`, {
-      method: 'POST',
-      headers: {
-        'X-Internal-Token': process.env.INTERNAL_API_TOKEN || ''
-      }
-    }).then(res => {
-      console.log(`AI trigger response: ${res.status} ${res.statusText}`);
-    }).catch(err => {
-      console.error('Failed to trigger AI summary:', err);
-    });
+    // Trigger AI summary asynchronously via shared helper
+    triggerSummaryForMeeting(canonicalMeetingId);
 
     // We no longer send the email immediately; the AI worker or a separate cron should do that when COMPLETED.
     res.json({
@@ -673,29 +686,69 @@ export const getMeetingSummary = async (req: AuthRequest, res: Response): Promis
       return;
     }
 
-    const summary = await prisma.meetingSummary.findUnique({ where: { meetingId: meeting.id } });
-    
+    let summary = await prisma.meetingSummary.findUnique({ where: { meetingId: meeting.id } });
+
+    // Reclaim stuck PROCESSING jobs (>3 min) or re-trigger RETRYABLE jobs automatically
+    const STALE_PROCESSING_MS = 3 * 60 * 1000;
+    const isStaleProcessing = Boolean(
+      summary?.status === 'PROCESSING' &&
+      summary.startedAt &&
+      (Date.now() - new Date(summary.startedAt).getTime()) > STALE_PROCESSING_MS
+    );
+    if (isStaleProcessing && summary) {
+      summary = await prisma.meetingSummary.update({
+        where: { id: summary.id },
+        data: { status: 'RETRYABLE', lastError: 'Reclaimed stale processing job' }
+      }).catch(() => summary);
+    }
+    if (summary && summary.status === 'RETRYABLE') {
+      triggerSummaryForMeeting(meeting.id);
+    }
+
     // Fetch persisted transcripts from the Transcription table
     const transcriptRecords = await prisma.transcription.findMany({
       where: { meetingId: meeting.id },
       orderBy: { startTimeMs: 'asc' }
     });
 
+    const firstStartMs = transcriptRecords.length > 0 ? Number(transcriptRecords[0].startTimeMs) : 0;
+    const baseMs = meeting.actualStartTime ? meeting.actualStartTime.getTime() : firstStartMs;
+
+    const durationBySpeaker = new Map<string, number>();
+    let totalSpokenMs = 0;
+
     const transcript = transcriptRecords.map((t) => {
       const start = Number(t.startTimeMs);
-      const mins = Math.floor(start / 60000);
-      const secs = Math.floor((start % 60000) / 1000);
+      const end = Number(t.endTimeMs);
+      // Egress stores epoch ms (> 1e12); compute offset from meeting start or first utterance
+      const relMs = start > 1_000_000_000_000
+        ? Math.max(0, start - (baseMs > 1_000_000_000_000 ? baseMs : firstStartMs))
+        : Math.max(0, start);
+      const mins = Math.floor(relMs / 60000);
+      const secs = Math.floor((relMs % 60000) / 1000);
+
+      const segMs = Math.max(500, end - start);
+      durationBySpeaker.set(t.participantId, (durationBySpeaker.get(t.participantId) || 0) + segMs);
+      totalSpokenMs += segMs;
+
       return {
         id: t.id,
         userName: t.participantId,
         text: t.text,
-        startTimeMs: Number(t.startTimeMs),
-        endTimeMs: Number(t.endTimeMs),
+        startTimeMs: start,
+        endTimeMs: end,
         formattedTime: `${mins}:${secs < 10 ? '0' : ''}${secs}`
       };
     });
 
-    const speakingPercentages: any[] = [];
+    const speakingPercentages = totalSpokenMs > 0
+      ? Array.from(durationBySpeaker.entries())
+          .map(([name, ms]) => ({
+            name,
+            percentage: Math.round((ms / totalSpokenMs) * 100)
+          }))
+          .sort((a, b) => b.percentage - a.percentage)
+      : [];
 
     res.json({
       summary,
@@ -703,7 +756,8 @@ export const getMeetingSummary = async (req: AuthRequest, res: Response): Promis
       actualDurationSecs: meeting?.actualDurationSecs,
       actualStartTime: meeting?.actualStartTime,
       actualEndTime: meeting?.actualEndTime,
-      speakingPercentages
+      speakingPercentages,
+      meetingTitle: meeting?.title
     });
   } catch (error) {
     console.error('Error fetching meeting summary:', error);
