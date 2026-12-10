@@ -14,7 +14,6 @@ import { errorMiddleware } from './middleware/errorMiddleware';
 import { setupMeetingHandler } from './sockets/meetingHandler';
 
 import { apiLimiter, authLimiter } from './middleware/rateLimiter';
-import { initMailer } from './services/mailer';
 import { startLifecycleWorker } from './services/meetingLifecycle';
 
 const app = express();
@@ -145,7 +144,6 @@ const PORT = process.env.PORT || 4000;
 
 const startServer = async () => {
   await connectDB();
-  await initMailer();
   startLifecycleWorker(60000);
   server.listen(PORT, () => {
     console.log(`\n🚀 Nexus Signaling Server running on port ${PORT}`);

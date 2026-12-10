@@ -4,7 +4,6 @@ import { AuthRequest } from '../middleware/authMiddleware';
 import { prisma } from '../config/db';
 import { AccessToken } from 'livekit-server-sdk';
 import { io } from '../server';
-import { sendEmail } from '../services/mailer';
 import { isMeetingExpired, isValidStatusTransition, expireStaleMeetings, VALID_STATUSES } from '../services/meetingLifecycle';
 
 export const createMeeting = async (req: AuthRequest, res: Response): Promise<void> => {

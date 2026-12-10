@@ -3,7 +3,7 @@ import {
   computeNoiseFloor,
   isSpeakingThreshold,
   calculateRmsAndSpeaking
-} from './useAudioAnalyzer';
+} from '../utils/audioMath';
 
 function assert(condition: boolean, message: string) {
   if (!condition) {
