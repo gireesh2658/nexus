@@ -1,13 +1,26 @@
 services:
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_SIGNAL_URL: http://localhost:4000
+        VITE_ANALYSIS_URL: http://localhost:8000
+        VITE_LIVEKIT_WS_URL: ws://localhost:7880
     ports: ['3000:80']
-    environment:
-      - VITE_SIGNAL_URL=http://localhost:4000
-      - VITE_ANALYSIS_URL=http://localhost:8000
     depends_on:
       - signaling-server
       - analysis-api
+
+  prisma-migrate:
+    build: ./signaling-server
+    command: npx prisma migrate deploy
+    environment:
+      - APP_DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@nexus-timescale:5432/${DB_NAME}?schema=public
+      - DATABASE_URL=postgresql://${DB_USER}:${DB_PASSWORD}@nexus-timescale:5432/${DB_NAME}?schema=public
+    depends_on:
+      nexus-timescale:
+        condition: service_healthy
+    restart: "no"
 
   signaling-server:
     build: ./signaling-server
@@ -26,7 +39,10 @@ services:
       - VITE_ANALYSIS_URL=http://analysis-api:8000
       - INTERNAL_API_TOKEN=${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN required}
     depends_on:
-      - redis
+      prisma-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
   analysis-api:
     build: ./analysis-api
