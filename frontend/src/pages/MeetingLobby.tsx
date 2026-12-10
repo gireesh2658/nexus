@@ -18,11 +18,13 @@ const MeetingLobby = () => {
   
   const { isMicMuted, isCameraOff, toggleMic, toggleCamera } = useMeetingStore();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
 
   const initPreview = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      streamRef.current = stream;
       setLocalStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -66,9 +68,10 @@ const MeetingLobby = () => {
       setMeeting(m);
       // Valid non-terminal meeting: initialize camera preview
       initPreview();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      const errorMsg = err.response?.data?.error || 'Failed to fetch meeting';
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      const errorMsg = axiosErr.response?.data?.error || 'Failed to fetch meeting';
       toast.error(errorMsg);
       navigate('/meetings');
     } finally {
@@ -77,9 +80,10 @@ const MeetingLobby = () => {
   }, [roomId, navigate, initPreview]);
 
   useEffect(() => {
-    fetchMeeting();
+    const t = setTimeout(() => { void fetchMeeting(); }, 0);
     return () => {
-      localStream?.getTracks().forEach(t => t.stop());
+      clearTimeout(t);
+      streamRef.current?.getTracks().forEach(tTrack => tTrack.stop());
     };
   }, [fetchMeeting]);
 

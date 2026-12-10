@@ -71,9 +71,10 @@ export const JoinCodeModal: React.FC<JoinCodeModalProps> = ({ isOpen, onClose })
       toast.success('Entering meeting lobby...');
       handleClose();
       navigate(`/lobby/${meeting.roomCode}`);
-    } catch (err: any) {
-      const status = err.response?.status;
-      const apiError = err.response?.data?.error;
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { status?: number; data?: { error?: string } } };
+      const status = axiosErr.response?.status;
+      const apiError = axiosErr.response?.data?.error;
 
       if (status === 404) {
         setError('Meeting not found. Please check the code.');

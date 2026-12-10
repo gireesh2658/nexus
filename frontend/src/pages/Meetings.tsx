@@ -39,14 +39,15 @@ const Meetings = () => {
   }, [page]);
 
   useEffect(() => {
-    fetchMeetings(false, page);
+    const t = setTimeout(() => { void fetchMeetings(false, page); }, 0);
+    return () => clearTimeout(t);
   }, [fetchMeetings, page]);
 
   const handleRespondInvite = async (meetingId: string, response: 'accepted' | 'declined') => {
     try {
       await meetingService.respondToInvite(meetingId, response);
       toast.success(response === 'accepted' ? 'Invitation accepted' : 'Invitation declined');
-      fetchMeetings(false, page);
+      void fetchMeetings(false, page);
     } catch {
       toast.error('Failed to update invitation status');
     }
@@ -57,9 +58,10 @@ const Meetings = () => {
     try {
       await meetingService.cancelMeeting(meetingId);
       toast.success('Meeting cancelled successfully');
-      fetchMeetings();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to cancel meeting');
+      void fetchMeetings();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      toast.error(axiosErr.response?.data?.error || 'Failed to cancel meeting');
     }
   };
 

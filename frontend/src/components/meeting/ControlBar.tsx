@@ -99,9 +99,10 @@ const ControlBar: React.FC<ControlBarProps> = ({ isHost: propIsHost }) => {
 
       const finalId = res.data?.meetingId || targetId;
       navigate(`/meeting/${finalId}/summary`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setIsEnding(false);
-      const errorMsg = err.response?.data?.error || err.message || 'Failed to end meeting';
+      const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
+      const errorMsg = axiosErr.response?.data?.error || axiosErr.message || 'Failed to end meeting';
       toast.error(errorMsg);
     }
   };

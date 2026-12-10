@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { FocusStateMachine } from '../utils/focusStateMachine';
 import { evaluateFaceLandmarks } from '../utils/focusMath';
 
-declare const window: Record<string, unknown>;
 interface IFaceMesh {
   setOptions: (options: unknown) => void;
   onResults: (callback: (results: Results) => void) => void;
@@ -10,10 +9,14 @@ interface IFaceMesh {
   close: () => void;
   initialize: () => Promise<void>;
 }
-const FaceMesh = window.FaceMesh as unknown as new (options: unknown) => IFaceMesh;
 
 type Landmark = { x: number; y: number; z: number };
 type Results = { multiFaceLandmarks?: Landmark[][] };
+
+interface WindowWithFaceMesh extends Window {
+  FaceMesh?: new (options: unknown) => IFaceMesh;
+  __nexus_simulate_landmarks?: (results: Results) => unknown;
+}
 
 interface UseFaceMeshProps {
   stream: MediaStream | null;
@@ -34,20 +37,26 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
   const [isUnavailable, setIsUnavailable] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const faceMeshRef = useRef<InstanceType<typeof FaceMesh> | null>(null);
+  const faceMeshRef = useRef<IFaceMesh | null>(null);
   const focusMachineRef = useRef<FocusStateMachine>(new FocusStateMachine());
   const isSpeakingRef = useRef<boolean>(isSpeaking);
-  isSpeakingRef.current = isSpeaking;
 
   const lastFrameTimeRef = useRef<number>(0);
   const requestAnimationFrameRef = useRef<number>(0);
 
   useEffect(() => {
+    isSpeakingRef.current = isSpeaking;
+  }, [isSpeaking]);
+
+  const videoTrackId = stream?.getVideoTracks()[0]?.id;
+
+  useEffect(() => {
     if (!enabled) {
       focusMachineRef.current.reset();
-      setIsLookingAway(false);
       return;
     }
+
+    const win = window as unknown as WindowWithFaceMesh;
 
     const handleResults = (results: Results) => {
       const now = performance.now();
@@ -77,14 +86,14 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
     };
 
     if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-      (window as any).__nexus_simulate_landmarks = handleResults;
+      win.__nexus_simulate_landmarks = handleResults;
     }
 
     if (!stream || stream.getVideoTracks().length === 0) {
       return () => {
         if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-          if ((window as any).__nexus_simulate_landmarks === handleResults) {
-            delete (window as any).__nexus_simulate_landmarks;
+          if (win.__nexus_simulate_landmarks === handleResults) {
+            delete win.__nexus_simulate_landmarks;
           }
         }
       };
@@ -95,17 +104,17 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
-      video.play().catch(e => console.error('Error playing stream:', e));
+      video.play().catch((e) => console.error('Error playing stream:', e));
       videoRef.current = video;
     } else {
       videoRef.current.srcObject = stream;
     }
 
-    const FaceMeshClass = (window as any).FaceMesh;
+    const FaceMeshClass = win.FaceMesh;
     if (FaceMeshClass) {
       try {
         const faceMesh = new FaceMeshClass({
-          locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`,
+          locateFile: (file: string) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/${file}`,
         });
 
         faceMesh.setOptions({
@@ -118,23 +127,21 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
         faceMesh.onResults(handleResults);
         faceMeshRef.current = faceMesh;
 
-        // Custom 10FPS execution loop
         const processFrame = async () => {
           const now = performance.now();
-          if (now - lastFrameTimeRef.current >= 100) { // 100ms = 10 FPS
-             lastFrameTimeRef.current = now;
-             if (videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
-               try {
-                 await faceMeshRef.current?.send({ image: videoRef.current });
-               } catch (err) {
-                 console.error('FaceMesh tracking error:', err);
-               }
-             }
+          if (now - lastFrameTimeRef.current >= 100) {
+            lastFrameTimeRef.current = now;
+            if (videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
+              try {
+                await faceMeshRef.current?.send({ image: videoRef.current });
+              } catch (err) {
+                console.error('FaceMesh tracking error:', err);
+              }
+            }
           }
           requestAnimationFrameRef.current = requestAnimationFrame(processFrame);
         };
 
-        // Initialize before processing
         faceMesh.initialize().then(() => {
           processFrame();
         }).catch((err: unknown) => {
@@ -148,8 +155,8 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
     return () => {
       cancelAnimationFrame(requestAnimationFrameRef.current);
       if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
-        if ((window as any).__nexus_simulate_landmarks === handleResults) {
-          delete (window as any).__nexus_simulate_landmarks;
+        if (win.__nexus_simulate_landmarks === handleResults) {
+          delete win.__nexus_simulate_landmarks;
         }
       }
       if (faceMeshRef.current) {
@@ -159,7 +166,11 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
         videoRef.current.srcObject = null;
       }
     };
-  }, [stream?.getVideoTracks()[0]?.id, enabled]);
+  }, [stream, videoTrackId, enabled]);
 
-  return { focusScore, isLookingAway, isUnavailable };
+  return {
+    focusScore: enabled ? focusScore : 100,
+    isLookingAway: enabled ? isLookingAway : false,
+    isUnavailable: enabled ? isUnavailable : false,
+  };
 };

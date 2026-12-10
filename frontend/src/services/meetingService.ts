@@ -39,7 +39,7 @@ export const meetingService = {
     return res.data;
   },
 
-  getMeetingSummary: async (id: string): Promise<any> => {
+  getMeetingSummary: async (id: string): Promise<Record<string, unknown>> => {
     const res = await api.get(`/meetings/${id}/summary`);
     return res.data;
   },
