@@ -6,6 +6,5 @@ rtc:
   use_external_ip: false
 
 webhook:
-  api_key: nexus-key
   urls:
     - http://host.docker.internal:8000/api/webhooks/livekit

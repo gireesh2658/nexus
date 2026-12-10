@@ -21,7 +21,6 @@ rtc:
 
 # Webhook routed directly to internal analysis-api service on nexus-internal network
 webhook:
-  api_key: nexus-key
   urls:
     - http://analysis-api:8000/api/webhooks/livekit
 
