@@ -108,6 +108,7 @@ services:
       - ./livekit.yaml:/livekit.yaml
     environment:
       - "LIVEKIT_KEYS=${LIVEKIT_API_KEY:?LIVEKIT_API_KEY required}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET required}"
+      - "LIVEKIT_WEBHOOK_API_KEY=${LIVEKIT_API_KEY:?LIVEKIT_API_KEY required}"
 
 volumes:
   pgdata_telemetry:

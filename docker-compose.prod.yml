@@ -180,6 +180,7 @@ services:
       - ./livekit.prod.yaml:/livekit.yaml:ro
     environment:
       - "LIVEKIT_KEYS=${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      - "LIVEKIT_WEBHOOK_API_KEY=${LIVEKIT_API_KEY}"
     restart: unless-stopped
     deploy:
       resources:
