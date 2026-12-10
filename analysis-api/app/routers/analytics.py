@@ -8,12 +8,14 @@ from app.utils.auth import verify_token as auth_token
 from fastapi.responses import StreamingResponse
 import json
 import os
+import logging
 import asyncpg
 from app.utils.timescale_writer import get_pool, clean_pg_url
 
 import asyncio
 from datetime import datetime
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _app_pool: asyncpg.Pool | None = None
@@ -74,8 +76,9 @@ async def get_meeting_analytics(meeting_id: str, user_payload: dict = Depends(au
 
     try:
         pool = await get_pool()
-    except Exception:
-        return {"error": "TimescaleDB not connected"}
+    except Exception as e:
+        logger.error("Failed to connect to TimescaleDB for meeting %s: %s", meeting_id, e)
+        raise HTTPException(status_code=500, detail="Database connection error")
 
     try:
         async with pool.acquire() as conn:
@@ -130,8 +133,11 @@ async def get_meeting_analytics(meeting_id: str, user_payload: dict = Depends(au
                 result["participants"] = [dict(r) for r in part_rows]
 
             return result
+    except HTTPException:
+        raise
     except Exception as e:
-        return {"error": str(e)}
+        logger.error("Error fetching analytics for meeting %s: %s", meeting_id, e)
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/meeting/{meeting_id}/stream")
@@ -155,9 +161,9 @@ async def stream_meeting_analytics(meeting_id: str, request: Request, user_paylo
                             AVG(final_score)              AS room_avg,
                             COUNT(DISTINCT participant_id) AS active_participants
                         FROM focus_events
-                        WHERE meeting_id = $1
+                        WHERE (meeting_id = $1 OR meeting_id = $2)
                           AND recorded_at > NOW() - INTERVAL '30 seconds';
-                    """, cid)
+                    """, cid, rcode)
 
                     if row and row["room_avg"] is not None:
                         data = {
@@ -165,10 +171,18 @@ async def stream_meeting_analytics(meeting_id: str, request: Request, user_paylo
                             "active_participants": row["active_participants"],
                             "timestamp": datetime.utcnow().isoformat(),
                         }
+                        if is_host:
+                            part_rows = await conn.fetch("""
+                                SELECT participant_id, AVG(final_score) as avg_score
+                                FROM focus_events
+                                WHERE (meeting_id = $1 OR meeting_id = $2)
+                                  AND recorded_at > NOW() - INTERVAL '30 seconds'
+                                GROUP BY participant_id;
+                            """, cid, rcode)
+                            data["participants"] = [dict(r) for r in part_rows]
                         yield f"data: {json.dumps(data)}\n\n"
             except Exception as e:
-                import logging
-                logging.error("Error in SSE stream for meeting %s: %s", meeting_id, e)
+                logger.error("Error in SSE stream for meeting %s: %s", meeting_id, e)
 
             await asyncio.sleep(5)
 
@@ -189,8 +203,9 @@ async def get_focus_heatmap(meeting_id: str, user_payload: dict = Depends(auth_t
 
     try:
         pool = await get_pool()
-    except Exception:
-        return {"error": "TimescaleDB not connected"}
+    except Exception as e:
+        logger.error("Failed to connect to TimescaleDB for meeting %s heatmap: %s", meeting_id, e)
+        raise HTTPException(status_code=500, detail="Database connection error")
 
     try:
         async with pool.acquire() as conn:
@@ -218,5 +233,8 @@ async def get_focus_heatmap(meeting_id: str, user_payload: dict = Depends(auth_t
             heatmap = [dict(r) for r in rows]
 
         return {"meeting_id": meeting_id, "heatmap": heatmap}
+    except HTTPException:
+        raise
     except Exception as e:
-        return {"error": str(e)}
+        logger.error("Error fetching heatmap for meeting %s: %s", meeting_id, e)
+        raise HTTPException(status_code=500, detail="Internal server error")
