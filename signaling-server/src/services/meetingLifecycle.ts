@@ -119,3 +119,23 @@ export const stopLifecycleWorker = (): void => {
     sweepTimer = null;
   }
 };
+
+/**
+ * Triggers the internal Analysis API Gemini summarization worker for an ended meeting.
+ */
+export const triggerSummaryForMeeting = (meetingId: string): void => {
+  const analysisApiUrl = process.env.VITE_ANALYSIS_URL
+    ? process.env.VITE_ANALYSIS_URL.replace('ws://', 'http://').replace('wss://', 'https://')
+    : 'http://localhost:8000';
+
+  fetch(`${analysisApiUrl}/api/ai/summarize/${meetingId}`, {
+    method: 'POST',
+    headers: {
+      'X-Internal-Token': process.env.INTERNAL_API_TOKEN || ''
+    }
+  }).then(res => {
+    console.log(`AI trigger response: ${res.status} ${res.statusText}`);
+  }).catch(err => {
+    console.error('Failed to trigger AI summary:', err);
+  });
+};
