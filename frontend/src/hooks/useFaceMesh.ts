@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FocusStateMachine } from '../utils/focusStateMachine';
+import { evaluateFaceLandmarks } from '../utils/focusMath';
 
 declare const window: Record<string, unknown>;
 interface IFaceMesh {
@@ -17,27 +18,27 @@ type Results = { multiFaceLandmarks?: Landmark[][] };
 interface UseFaceMeshProps {
   stream: MediaStream | null;
   enabled: boolean;
+  isSpeaking?: boolean;
   meetingId?: string;
   token?: string;
   userId?: string;
 }
 
 /**
- * Ultra Promax FaceMesh Hook with Temporal Stability & Hysteresis State Machine.
- * - Prevents false positive "Focus Lost" alerts on brief glances (~1s).
- * - Requires 2.5s sustained gaze away before confirming focus loss.
- * - Recovers automatically within 800ms when user returns gaze to screen.
+ * Aspect-corrected FaceMesh Hook with Iris Gaze, Speech Suppression,
+ * and Temporal Hysteresis State Machine.
  */
-export const useFaceMesh = ({ stream, enabled }: UseFaceMeshProps) => {
+export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMeshProps) => {
   const [focusScore, setFocusScore] = useState<number>(100);
   const [isLookingAway, setIsLookingAway] = useState(false);
   const [isUnavailable, setIsUnavailable] = useState(false);
-  
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const faceMeshRef = useRef<InstanceType<typeof FaceMesh> | null>(null);
   const focusMachineRef = useRef<FocusStateMachine>(new FocusStateMachine());
-  
-  // Tracking
+  const isSpeakingRef = useRef<boolean>(isSpeaking);
+  isSpeakingRef.current = isSpeaking;
+
   const lastFrameTimeRef = useRef<number>(0);
   const requestAnimationFrameRef = useRef<number>(0);
 
@@ -50,7 +51,7 @@ export const useFaceMesh = ({ stream, enabled }: UseFaceMeshProps) => {
 
     const handleResults = (results: Results) => {
       const now = performance.now();
-      
+
       if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
         const res = focusMachineRef.current.processFrame(null, now);
         setFocusScore(res.focusScore);
@@ -60,53 +61,14 @@ export const useFaceMesh = ({ stream, enabled }: UseFaceMeshProps) => {
       }
 
       const landmarks = results.multiFaceLandmarks[0];
+      const videoEl = videoRef.current;
+      const aspectRatio = (videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0)
+        ? videoEl.videoWidth / videoEl.videoHeight
+        : 16 / 9;
 
-      // 1. Head Pose (Trigonometric Pitch/Yaw/Roll)
-      const nose = landmarks[1];
-      const leftEye = landmarks[33];
-      const rightEye = landmarks[263];
-      const chin = landmarks[152];
+      const metrics = evaluateFaceLandmarks(landmarks, aspectRatio, isSpeakingRef.current);
 
-      // Yaw equivalent (Degrees)
-      const dx = rightEye.x - leftEye.x;
-      const nx = nose.x - leftEye.x;
-      const yawDeg = dx ? ((nx / dx) - 0.5) * 100 : 0;
-
-      // Pitch equivalent (Degrees)
-      const eyey = (leftEye.y + rightEye.y) / 2;
-      const dy = chin.y - eyey;
-      const ny = nose.y - eyey;
-      const pitchDeg = dy ? ((ny / dy) - 0.5) * 100 : 0;
-
-      // Roll equivalent (Degrees)
-      const dxd = rightEye.x - leftEye.x;
-      const dyd = rightEye.y - leftEye.y;
-      const rollDeg = dxd ? Math.atan2(dyd, dxd) * (180 / Math.PI) : 0;
-
-      // Natural compliance bounds: Yaw ±28°, Pitch ±22°, Roll ±18°
-      // Accommodates looking across screen or at notes without false penalties
-      let poseScore = 100;
-      if (Math.abs(yawDeg) > 28) poseScore -= (Math.abs(yawDeg) - 28) * 2.5;
-      if (Math.abs(pitchDeg) > 22) poseScore -= (Math.abs(pitchDeg) - 22) * 3.0;
-      if (Math.abs(rollDeg) > 18) poseScore -= (Math.abs(rollDeg) - 18) * 3.0;
-      poseScore = Math.max(0, Math.min(100, poseScore));
-
-      // 2. Blink Rate / Eye Aspect Ratio (EAR)
-      const L_v1 = landmarks[159]; const L_v2 = landmarks[145];
-      const L_h1 = landmarks[33];  const L_h2 = landmarks[133];
-      const earDx = Math.abs(L_h1.x - L_h2.x);
-      const ear = earDx ? Math.abs(L_v1.y - L_v2.y) / earDx : 0;
-      
-      let eyeScore = 100;
-      if (ear < 0.12) {
-         eyeScore = 55;
-      }
-
-      // 3. Composite Frame Score (70% Pose, 30% Eye)
-      const rawScore = (poseScore * 0.7) + (eyeScore * 0.3);
-      
-      // 4. Feed into Temporal State Machine (Hysteresis & Grace Period)
-      const res = focusMachineRef.current.processFrame(rawScore, now);
+      const res = focusMachineRef.current.processFrame(metrics.rawScore, now);
       setFocusScore(res.focusScore);
       setIsLookingAway(res.isLookingAway);
       setIsUnavailable(res.isUnavailable);

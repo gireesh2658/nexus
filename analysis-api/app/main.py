@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 # Postgres (Timescale) and Redis will be connected here as needed later.
 from app.routers import focus, analytics, telemetry, webhooks, ai
 from app.utils.timescale_writer import init_timescale, close_pool
+from app.utils.app_db import close_app_pool
 import redis.asyncio as redis
 
 # Global Connections
@@ -57,6 +58,7 @@ async def lifespan(app: FastAPI):
         await redis_client.aclose()
         print("Redis connection closed.")
     await close_pool()
+    await close_app_pool()
 
 def get_redis(request: Request):
     """Dependency to inject the Redis connection pool into routers."""
