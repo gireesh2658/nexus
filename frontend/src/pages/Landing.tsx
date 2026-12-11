@@ -1,106 +1,254 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
-import { Video, Shield, Activity, ArrowRight, Brain } from 'lucide-react';
+import { ArrowRight, Sun, Moon } from 'lucide-react';
+import { NexusMark } from '../components/icons/NexusIcons';
+import { Button } from '../components/ui/Button';
+import { OpticalTelemetryRig } from '../components/three/OpticalTelemetryRig';
+import { SampleDebriefModal } from '../components/landing/SampleDebriefModal';
+import { useThemeStore } from '../store/themeStore';
+import { useAuthStore } from '../store/authStore';
+import { DEFAULT_FOCUS_CONFIG } from '../utils/focusStateMachine';
+import { MOTION_DURATIONS, MOTION_EASINGS } from '../utils/motion';
 
-const Landing = () => {
+interface PipelineRow {
+  index: string;
+  name: string;
+  processing: string;
+  egress: string;
+  retention: string;
+}
+
+const VERIFIED_PIPELINES: PipelineRow[] = [
+  {
+    index: '01',
+    name: 'Visual gaze & blink hysteresis',
+    processing: `On-device in browser (MediaPipe FaceMesh, ${DEFAULT_FOCUS_CONFIG.awayGracePeriodMs}ms away / ${DEFAULT_FOCUS_CONFIG.recoveryWindowMs}ms recovery).`,
+    egress: 'Video frames never leave your device. With consent, 2s numeric scores publish over LiveKit.',
+    retention: 'TimescaleDB focus_events keeps consented scores for 90 days (timescale_writer.py).',
+  },
+  {
+    index: '02',
+    name: 'Speech captions & Gemini debriefs',
+    processing: 'Audio streams via self-hosted LiveKit SFU to Analysis API Egress (Faster-Whisper, 16kHz VAD).',
+    egress: 'Recognized transcripts are persisted in Postgres and sent to Google Gemini upon meeting end.',
+    retention: 'Stored until room record cleanup; egress halts per user unless participant consent is granted.',
+  },
+  {
+    index: '03',
+    name: 'Invite-only room authorization',
+    processing: 'Signaling server issues 15-minute access JWTs (typ: access) and LiveKit room grants.',
+    egress: 'Participant identity and lock/admit state stay on your deployment database and Redis.',
+    retention: 'No automated toxicity classifier runs; hosts lock, mute, admit, or remove manually.',
+  },
+];
+
+const Landing: React.FC = () => {
+  const { theme, toggleTheme, isMotionReduced } = useThemeStore();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [searchParams] = useSearchParams();
+  const [isDebriefOpen, setIsDebriefOpen] = useState(false);
+
+  const forcePoster = searchParams.get('poster') === '1';
+  const reduced = isMotionReduced();
+
   return (
-    <div className="min-h-screen flex flex-col relative overflow-hidden">
-      {/* Background Orbs */}
-      <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] rounded-full bg-nexus-primary opacity-20 blur-[100px]" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] rounded-full bg-nexus-accent opacity-20 blur-[100px]" />
-
-      {/* Navbar */}
-      <nav className="w-full p-6 flex justify-between items-center z-10 glass-panel border-b border-nexus-border/50">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-nexus-primary flex items-center justify-center">
-            <Brain className="w-5 h-5 text-white" />
-          </div>
-          <span className="text-xl font-bold tracking-wider">NEXUS</span>
-        </div>
-        <div className="flex gap-4">
-          <Link to="/login" className="px-6 py-2 rounded-full font-medium transition-colors hover:bg-white/5">
-            Log In
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col">
+      {/* Top Bar */}
+      <header className="w-full border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <Link to="/" className="inline-flex items-center gap-2.5 min-h-[44px] pr-2 shrink-0">
+            <NexusMark className="w-6 h-6 text-[var(--ink-primary)]" />
+            <span className="text-[16px] font-semibold tracking-[-0.02em]">Nexus</span>
           </Link>
-          <Link to="/register" className="px-6 py-2 rounded-full font-medium bg-nexus-text text-nexus-bg hover:bg-white transition-colors">
-            Get Started
-          </Link>
-        </div>
-      </nav>
 
-      {/* Hero Section */}
-      <main className="flex-1 flex flex-col items-center justify-center p-6 text-center z-10 mt-12 mb-20">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, ease: "easeOut" }}
-          className="max-w-4xl"
-        >
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full glass-panel mb-8 border-nexus-primary/30">
-            <span className="w-2 h-2 rounded-full bg-nexus-success animate-pulse" />
-            <span className="text-sm font-medium text-nexus-muted">Nexus AI Engine v1.0 Live</span>
-          </div>
-
-          <h1 className="text-5xl md:text-7xl font-bold mb-6 leading-tight">
-            Intelligent Meetings, <br />
-            <span className="text-gradient-primary">Reimagined by AI.</span>
-          </h1>
-
-          <p className="text-xl text-nexus-muted mb-10 max-w-2xl mx-auto">
-            Beyond video conferencing. Nexus brings real-time focus detection, zero-trust invitations, and live AI captions with structured Gemini debriefs.
-          </p>
-
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Link to="/register" className="px-8 py-4 rounded-full font-semibold text-lg bg-nexus-primary bg-gradient-to-r from-nexus-primary to-purple-600 shadow-[0_0_20px_rgba(108,92,231,0.4)] hover:shadow-[0_0_30px_rgba(108,92,231,0.6)] transition-all flex items-center justify-center gap-2 group">
-              Start for Free
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-            </Link>
+          <nav aria-label="Primary header actions" className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
-              onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })}
-              className="px-8 py-4 rounded-full font-semibold text-lg glass-panel hover:bg-white/5 transition-all cursor-pointer"
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="min-w-[44px] min-h-[44px] px-2.5 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] inline-flex items-center justify-center transition-colors duration-[90ms]"
             >
-              View Architecture
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
-          </div>
-        </motion.div>
 
-        {/* Features Grid */}
-        <motion.div 
-          id="features"
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8, delay: 0.2, ease: "easeOut" }}
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-6xl mt-24"
+            {isAuthenticated ? (
+              <Link
+                to="/dashboard"
+                className="min-h-[44px] px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+              >
+                Open workspace
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="min-h-[44px] px-3 sm:px-4 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+                >
+                  Log in
+                </Link>
+                <Link
+                  to="/register"
+                  className="min-h-[44px] px-3.5 sm:px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+                >
+                  Create account
+                </Link>
+              </>
+            )}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
+        {/* Asymmetric 12-col Hero (7 : 5) */}
+        <section
+          aria-labelledby="hero-heading"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
         >
-          <FeatureCard 
-            icon={<Activity className="w-8 h-8 text-nexus-accent" />}
-            title="Focus Analytics"
-            description="Multimodal AI tracks visual, behavioral, and audio signals to measure real-time participant engagement."
-          />
-          <FeatureCard 
-            icon={<Shield className="w-8 h-8 text-nexus-primary" />}
-            title="Zero-Trust Architecture"
-            description="Identity-based invitations. No public links. Complete protection against unauthorized access."
-          />
-          <FeatureCard 
-            icon={<Video className="w-8 h-8 text-pink-500" />}
-            title="Live Captions & Debriefs"
-            description="Multilingual Faster-Whisper transcription streams closed captions in real time and powers structured Google Gemini meeting debriefs."
-          />
-        </motion.div>
+          <motion.div
+            initial={reduced ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASINGS.decel }}
+            className="lg:col-span-7 flex flex-col items-start text-left"
+          >
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xs bg-[var(--surface-1)] border border-[var(--border-hairline)] mb-6">
+              <span
+                className="w-2 h-2 rounded-xs shrink-0"
+                style={{ backgroundColor: 'var(--accent-live)' }}
+                aria-hidden="true"
+              />
+              <span className="text-[12px] font-mono text-[var(--ink-primary)] tracking-[0.02em]">
+                LiveKit SFU · Consent-Gated Telemetry
+              </span>
+            </div>
+
+            <h1
+              id="hero-heading"
+              className="text-[clamp(2.125rem,3.2vw+1rem,3.5rem)] font-semibold leading-[1.06] tracking-[-0.03em] text-[var(--ink-primary)] max-w-[16ch] mb-6"
+            >
+              Video meetings with calibrated attention and debriefs.
+            </h1>
+
+            <p className="text-[16px] leading-[1.6] text-[var(--ink-muted)] max-w-[58ch] mb-8">
+              Invite-only rooms with itemized participant consent before telemetry streams, real-time server speech captions, and structured Gemini summaries after the call ends.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <Link
+                to={isAuthenticated ? '/dashboard' : '/register'}
+                className="min-h-[48px] px-6 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[15px] font-medium inline-flex items-center justify-center gap-2 transition-[background-color,transform] duration-[90ms] active:scale-[0.98]"
+              >
+                <span>{isAuthenticated ? 'Go to workspace' : 'Start workspace'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                onClick={() => setIsDebriefOpen(true)}
+              >
+                See a sample debrief
+              </Button>
+            </div>
+          </motion.div>
+
+          {/* Interactive Optical Rig + Identical SVG Poster Fallback */}
+          <div className="lg:col-span-5">
+            <OpticalTelemetryRig forcePoster={forcePoster} />
+          </div>
+        </section>
+
+        {/* Architecture Specification Ledger (Replaces generic 3-icon-card grids) */}
+        <section
+          aria-labelledby="architecture-heading"
+          className="mt-20 pt-12 border-t border-[var(--border-hairline)]"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+            <div>
+              <p className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] mb-2">
+                As-built data boundary ledger
+              </p>
+              <h2
+                id="architecture-heading"
+                className="text-[clamp(1.25rem,0.8vw+1rem,1.625rem)] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]"
+              >
+                Where every signal is processed and retained
+              </h2>
+            </div>
+            <p className="text-[13px] font-mono text-[var(--ink-muted)]">
+              Verified against client &amp; analysis-api runtime
+            </p>
+          </div>
+
+          <div className="border-t border-b border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
+            {VERIFIED_PIPELINES.map((row) => (
+              <div
+                key={row.index}
+                className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 items-start"
+              >
+                <div className="md:col-span-3 flex items-baseline gap-3">
+                  <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                    {row.index}
+                  </span>
+                  <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">{row.name}</h3>
+                </div>
+                <div className="md:col-span-3 text-[13px] text-[var(--ink-muted)] leading-relaxed">
+                  <span className="block text-[11px] font-mono uppercase tracking-[0.04em] text-[var(--ink-primary)] mb-1">
+                    Processing
+                  </span>
+                  {row.processing}
+                </div>
+                <div className="md:col-span-3 text-[13px] text-[var(--ink-muted)] leading-relaxed">
+                  <span className="block text-[11px] font-mono uppercase tracking-[0.04em] text-[var(--ink-primary)] mb-1">
+                    What leaves device
+                  </span>
+                  {row.egress}
+                </div>
+                <div className="md:col-span-3 text-[13px] text-[var(--ink-muted)] leading-relaxed">
+                  <span className="block text-[11px] font-mono uppercase tracking-[0.04em] text-[var(--ink-primary)] mb-1">
+                    Retention
+                  </span>
+                  {row.retention}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </main>
+
+      {/* Footer — dev-only link to /design-system */}
+      <footer className="border-t border-[var(--border-hairline)] py-6">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-4 text-[12px] font-mono text-[var(--ink-muted)]">
+          <span>Nexus · Self-hosted WebRTC &amp; Attention Telemetry</span>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setIsDebriefOpen(true)}
+              className="hover:text-[var(--ink-primary)] underline underline-offset-4"
+            >
+              Sample debrief
+            </button>
+            {import.meta.env.DEV && (
+              <Link
+                to="/design-system"
+                className="hover:text-[var(--ink-primary)] underline underline-offset-4"
+              >
+                Design system (dev)
+              </Link>
+            )}
+          </div>
+        </div>
+      </footer>
+
+      <SampleDebriefModal isOpen={isDebriefOpen} onClose={() => setIsDebriefOpen(false)} />
     </div>
   );
 };
-
-const FeatureCard = ({ icon, title, description }: { icon: React.ReactNode, title: string, description: string }) => (
-  <div className="glass-panel p-8 rounded-2xl flex flex-col items-center text-center hover:-translate-y-2 transition-transform duration-300">
-    <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-6">
-      {icon}
-    </div>
-    <h3 className="text-xl font-bold mb-3">{title}</h3>
-    <p className="text-nexus-muted leading-relaxed">{description}</p>
-  </div>
-);
 
 export default Landing;

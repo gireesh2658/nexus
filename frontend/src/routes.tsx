@@ -14,6 +14,7 @@ const Settings = lazy(() => import('./pages/Settings'));
 const MeetingLobby = lazy(() => import('./pages/MeetingLobby'));
 const MeetingRoom = lazy(() => import('./pages/MeetingRoom'));
 const MeetingSummary = lazy(() => import('./pages/MeetingSummary'));
+const DesignSystem = lazy(() => import('./pages/DesignSystem'));
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -23,79 +24,83 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
 const AppRoutes = () => {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-nexus-bg flex flex-col items-center justify-center relative">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-32 h-32 bg-nexus-primary/20 blur-[50px] rounded-full animate-pulse" />
-        <div className="w-12 h-12 border-4 border-nexus-primary/30 border-t-nexus-primary rounded-full animate-spin mb-4 relative z-10" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-muted)] flex flex-col items-center justify-center gap-3">
+          <div className="w-8 h-8 border-2 border-[var(--accent-live)] border-t-transparent rounded-full animate-spin" />
+          <span className="text-[12px] font-mono">Loading view...</span>
+        </div>
+      }
+    >
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        
-        <Route 
-          path="/dashboard" 
+
+        {import.meta.env.DEV && <Route path="/design-system" element={<DesignSystem />} />}
+
+        <Route
+          path="/dashboard"
           element={
             <ProtectedRoute>
               <AppLayout>
                 <Dashboard />
               </AppLayout>
             </ProtectedRoute>
-          } 
+          }
         />
 
-        <Route 
-          path="/meetings" 
+        <Route
+          path="/meetings"
           element={
             <ProtectedRoute>
               <AppLayout>
                 <Meetings />
               </AppLayout>
             </ProtectedRoute>
-          } 
+          }
         />
 
-        <Route 
-          path="/analytics" 
+        <Route
+          path="/analytics"
           element={
             <ProtectedRoute>
               <AppLayout>
                 <Analytics />
               </AppLayout>
             </ProtectedRoute>
-          } 
+          }
         />
 
-        <Route 
-          path="/settings" 
+        <Route
+          path="/settings"
           element={
             <ProtectedRoute>
               <AppLayout>
                 <Settings />
               </AppLayout>
             </ProtectedRoute>
-          } 
+          }
         />
-        
-        <Route 
-          path="/lobby/:roomId" 
+
+        <Route
+          path="/lobby/:roomId"
           element={
             <ProtectedRoute>
               <MeetingLobby />
             </ProtectedRoute>
-          } 
+          }
         />
-        
-        <Route 
-          path="/room/:id" 
+
+        <Route
+          path="/room/:id"
           element={
             <ProtectedRoute>
               <MeetingRoom />
             </ProtectedRoute>
-          } 
+          }
         />
-        
+
         <Route
           path="/meeting/:id/summary"
           element={

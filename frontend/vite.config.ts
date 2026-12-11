@@ -37,6 +37,9 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            if (id.includes('three') || id.includes('@react-three')) {
+              return 'three-rig';
+            }
             if (id.includes('socket.io-client') || id.includes('livekit-client')) {
               return 'webrtc';
             }

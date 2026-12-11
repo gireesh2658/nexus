@@ -1,68 +1,96 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { MOTION_DURATIONS, MOTION_EASINGS } from '../../utils/motion';
 
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  maxWidthClass?: string;
 }
 
-export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }) => {
+export const Modal: React.FC<ModalProps> = ({
+  isOpen,
+  onClose,
+  title,
+  children,
+  maxWidthClass = 'max-w-md',
+}) => {
   const overlayRef = useRef<HTMLDivElement>(null);
-  
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
+
   useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) onClose();
-    };
-    
     if (isOpen) {
-      document.addEventListener('keydown', handleEscape);
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
       document.body.style.overflow = 'hidden';
+      const frame = requestAnimationFrame(() => closeBtnRef.current?.focus());
+      const handleEscape = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') onClose();
+      };
+      document.addEventListener('keydown', handleEscape);
+      return () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener('keydown', handleEscape);
+        document.body.style.overflow = '';
+        previousFocusRef.current?.focus?.();
+      };
     }
-    
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-      document.body.style.overflow = 'unset';
-    };
+    return undefined;
   }, [isOpen, onClose]);
 
   const handleOverlayClick = (e: React.MouseEvent) => {
-    if (e.target === overlayRef.current) {
-      onClose();
-    }
+    if (e.target === overlayRef.current) onClose();
   };
 
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div 
+        <div
           ref={overlayRef}
           onClick={handleOverlayClick}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'var(--surface-scrim)' }}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full max-w-md bg-nexus-surface border border-nexus-border shadow-matte-lg rounded-panel overflow-hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            initial={{ opacity: 0, scale: 0.98, y: 8 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              transition: { duration: MOTION_DURATIONS.base, ease: MOTION_EASINGS.decel },
+            }}
+            exit={{
+              opacity: 0,
+              scale: 0.98,
+              y: 6,
+              transition: { duration: MOTION_DURATIONS.exitBase, ease: MOTION_EASINGS.accel },
+            }}
+            className={`w-full ${maxWidthClass} bg-[var(--surface-2)] border border-[var(--border-control)] shadow-matte-lg rounded-lg overflow-hidden`}
           >
-            <div className="flex items-center justify-between p-6 border-b border-nexus-border">
-              <h2 className="text-xl font-semibold font-display">{title}</h2>
-              <button 
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)]">
+              <h2 id={titleId} className="text-[18px] font-semibold text-[var(--ink-primary)] tracking-[-0.015em]">
+                {title}
+              </h2>
+              <button
+                ref={closeBtnRef}
+                type="button"
+                aria-label="Close dialog"
                 onClick={onClose}
-                className="p-2 rounded-card hover:bg-white/5 transition-colors text-nexus-muted hover:text-white"
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-sm flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-3)] transition-colors duration-[160ms]"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
-            
-            <div className="p-6">
-              {children}
-            </div>
+
+            <div className="p-6 max-h-[80vh] overflow-y-auto">{children}</div>
           </motion.div>
         </div>
       )}

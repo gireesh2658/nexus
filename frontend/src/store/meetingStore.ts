@@ -48,6 +48,7 @@ interface MeetingState {
   liveSubtitles: Record<string, string>;
   activePanel: 'chat' | 'whiteboard' | 'participants' | 'transcript' | 'intelligence' | 'none';
   consentGiven: boolean;
+  sessionAiPrefs: { telemetry: boolean; captions: boolean };
 
   setCurrentMeeting: (meeting: Meeting | null) => void;
   addParticipant: (p: PeerParticipant) => void;
@@ -65,6 +66,7 @@ interface MeetingState {
   clearLiveSubtitle: (userId: string) => void;
   setActivePanel: (panel: 'chat' | 'whiteboard' | 'participants' | 'transcript' | 'intelligence' | 'none') => void;
   setConsentGiven: (c: boolean) => void;
+  setSessionAiPrefs: (prefs: { telemetry: boolean; captions: boolean }) => void;
   clearMeeting: () => void;
 }
 
@@ -80,9 +82,11 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   liveSubtitles: {},
   activePanel: 'none',
   consentGiven: false,
+  sessionAiPrefs: { telemetry: true, captions: true },
 
   setActivePanel: (panel) => set((state) => ({ activePanel: state.activePanel === panel ? 'none' : panel })),
   setConsentGiven: (c) => set({ consentGiven: c }),
+  setSessionAiPrefs: (sessionAiPrefs) => set({ sessionAiPrefs }),
   setCurrentMeeting: (meeting) => set({ currentMeeting: meeting }),
 
   addParticipant: (p) => set((state) => ({
