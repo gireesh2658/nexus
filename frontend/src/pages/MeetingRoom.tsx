@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { LiveKitRoom, PreJoin, type LocalUserChoices } from '@livekit/components-react';
 import '@livekit/components-styles';
+import { motion } from 'framer-motion';
 import { useAuthStore } from '../store/authStore';
+import { useMeetingStore } from '../store/meetingStore';
+import { useThemeStore } from '../store/themeStore';
 import api from '../services/api';
 import LiveKitGrid from '../components/meeting/LiveKitGrid';
 import ControlBar from '../components/meeting/ControlBar';
 import HostDashboard from '../components/meeting/HostDashboard';
-import { Brain, Clock, AlertTriangle } from 'lucide-react';
-import toast from 'react-hot-toast';
-import { useMeetingStore } from '../store/meetingStore';
 import ChatPanel from '../components/meeting/ChatPanel';
 import WhiteboardPanel from '../components/meeting/WhiteboardPanel';
 import TranscriptPanel from '../components/meeting/TranscriptPanel';
@@ -17,6 +17,11 @@ import SocketListener from '../components/meeting/SocketListener';
 import { ClosedCaptions } from '../components/ClosedCaptions';
 import { TelemetryTracker } from '../components/TelemetryTracker';
 import { socketService } from '../services/socket';
+import { Badge } from '../components/ui/Badge';
+import { NexusMark } from '../components/icons/NexusIcons';
+import { MOTION_SPRINGS } from '../utils/motion';
+import { AlertTriangle, Clock, Sun, Moon, X } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 const formatTime = (seconds: number) => {
   const h = Math.floor(seconds / 3600);
@@ -26,24 +31,37 @@ const formatTime = (seconds: number) => {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 };
 
+const isTypingTarget = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+};
+
 const MeetingRoom = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const user = useAuthStore(state => state.user);
-  const activePanel = useMeetingStore(state => state.activePanel);
-  const setConsentGiven = useMeetingStore(state => state.setConsentGiven);
-  
+  const location = useLocation();
+  const navState = (location.state as { skipConsentAnalytics?: boolean } | null) || null;
+
+  const user = useAuthStore((state) => state.user);
+  const activePanel = useMeetingStore((state) => state.activePanel);
+  const setActivePanel = useMeetingStore((state) => state.setActivePanel);
+  const setConsentGiven = useMeetingStore((state) => state.setConsentGiven);
+  const consentGiven = useMeetingStore((state) => state.consentGiven);
+  const { theme, toggleTheme, shortcutsEnabled, isMotionReduced } = useThemeStore();
+
   const [token, setToken] = useState<string>('');
   const [wsUrl, setWsUrl] = useState<string>('');
   const [isHost, setIsHost] = useState<boolean>(false);
   const [preJoinChoices, setPreJoinChoices] = useState<LocalUserChoices | undefined>(undefined);
-  
-  // Meeting State Machine
+
   const [meetingState, setMeetingState] = useState<'initializing' | 'waiting' | 'active' | 'ended'>('active');
   const [actualStartTime, setActualStartTime] = useState<Date | null>(null);
   const [elapsedSecs, setElapsedSecs] = useState<number>(0);
-  const [scheduledDurationMins, setScheduledDurationMins] = useState<number>(60); // Default, should fetch from API ideally
+  const [scheduledDurationMins, setScheduledDurationMins] = useState<number>(60);
   const [warningLevel, setWarningLevel] = useState<'none' | 'yellow' | 'red'>('none');
+
+  const reduced = isMotionReduced();
 
   useEffect(() => {
     const fetchToken = async () => {
@@ -52,9 +70,14 @@ const MeetingRoom = () => {
         setToken(data.token);
         setWsUrl(data.wsUrl);
         if (data.isHost !== undefined) setIsHost(data.isHost);
-        if (data.consentGiven !== undefined) {
-          setConsentGiven(data.consentGiven);
+
+        if (navState?.skipConsentAnalytics) {
+          setConsentGiven(false);
+        } else if (data.consentGiven !== undefined) {
+          const prefs = useMeetingStore.getState().sessionAiPrefs;
+          setConsentGiven(Boolean(data.consentGiven) && prefs.telemetry);
         }
+
         if (data.meetingId) {
           useMeetingStore.getState().setCurrentMeeting({
             id: data.meetingId,
@@ -71,13 +94,12 @@ const MeetingRoom = () => {
           });
         }
         if (data.scheduledDurationMins) setScheduledDurationMins(data.scheduledDurationMins);
-      } catch (error) {
-        console.error('Failed to fetch LiveKit token', error);
+      } catch {
         toast.error('Failed to join meeting room');
         navigate('/dashboard');
       }
     };
-    if (id) fetchToken();
+    if (id) void fetchToken();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, navigate]);
 
@@ -141,47 +163,62 @@ const MeetingRoom = () => {
     };
   }, [preJoinChoices, id, user, navigate]);
 
-  // Timer Synchronization Loop
+  // Single-key shortcuts (WCAG 2.1.4: disabled while typing and toggleable)
+  useEffect(() => {
+    if (!shortcutsEnabled || !preJoinChoices) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c') {
+        setActivePanel(activePanel === 'transcript' ? 'none' : 'transcript');
+      } else if (key === 'w') {
+        setActivePanel(activePanel === 'whiteboard' ? 'none' : 'whiteboard');
+      } else if (key === 'h' && isHost) {
+        setActivePanel(activePanel === 'intelligence' ? 'none' : 'intelligence');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [shortcutsEnabled, preJoinChoices, activePanel, setActivePanel, isHost]);
+
   useEffect(() => {
     if (meetingState === 'active' && actualStartTime) {
       const interval = setInterval(() => {
         const elapsed = Math.floor((Date.now() - actualStartTime.getTime()) / 1000);
         setElapsedSecs(elapsed);
-        
-        const scheduledSecs = scheduledDurationMins * 60;
-        const remaining = scheduledSecs - elapsed;
-        
-        if (remaining <= 0) {
-           setWarningLevel('red');
-        } else if (remaining <= 300) { // 5 minutes
-           setWarningLevel('yellow');
-        } else {
-           setWarningLevel('none');
-        }
+        const remaining = scheduledDurationMins * 60 - elapsed;
+        if (remaining <= 0) setWarningLevel('red');
+        else if (remaining <= 300) setWarningLevel('yellow');
+        else setWarningLevel('none');
       }, 1000);
       return () => clearInterval(interval);
     }
   }, [meetingState, actualStartTime, scheduledDurationMins]);
 
-  const showRightPanel = isHost || activePanel !== 'none';
+  const isWhiteboardStage = activePanel === 'whiteboard';
+  const showSideDrawer =
+    activePanel === 'chat' ||
+    activePanel === 'transcript' ||
+    activePanel === 'intelligence';
 
-  const renderRightPanel = () => {
+  const renderDrawerContent = () => {
     if (activePanel === 'chat') return <ChatPanel />;
-    if (activePanel === 'whiteboard') return <WhiteboardPanel />;
     if (activePanel === 'transcript') return <TranscriptPanel />;
-    
-    if (isHost && (activePanel === 'none' || activePanel === 'intelligence')) {
+    if (activePanel === 'intelligence' && isHost) {
       return (
         <>
-          <div className="p-4 border-b border-nexus-border flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Brain className="w-5 h-5 text-nexus-primary" />
-              <span className="font-semibold text-label font-display">Nexus Intelligence</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-nexus-success bg-nexus-success/10 px-2 py-1 rounded-pill border border-nexus-success/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-nexus-success animate-pulse-soft" />
-              Live
-            </div>
+          <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between">
+            <span className="font-semibold text-[14px] text-[var(--ink-primary)]">
+              Host Controls &amp; Estimates
+            </span>
+            <button
+              type="button"
+              onClick={() => setActivePanel('none')}
+              aria-label="Close host drawer"
+              className="min-w-[44px] min-h-[44px] -mr-2 rounded-sm hover:bg-[var(--surface-2)] inline-flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
           <HostDashboard meetingId={id || ''} />
         </>
@@ -192,67 +229,82 @@ const MeetingRoom = () => {
 
   if (!token || !wsUrl) {
     return (
-      <div className="w-screen h-screen bg-nexus-bg flex flex-col items-center justify-center relative">
-        <div className="w-10 h-10 border-2 border-nexus-primary border-t-transparent rounded-full animate-spin mb-4 z-10" />
-        <p className="text-nexus-muted text-sm font-medium z-10">Connecting to secure network...</p>
+      <div className="w-screen h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col items-center justify-center gap-3">
+        <div className="w-8 h-8 border-2 border-[var(--accent-live)] border-t-transparent rounded-full animate-spin" />
+        <p className="text-[13px] font-mono text-[var(--ink-muted)]">Requesting room token...</p>
       </div>
     );
   }
 
   if (!preJoinChoices) {
     return (
-      <div className="w-screen h-screen bg-nexus-bg flex flex-col items-center justify-center overflow-hidden">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-semibold font-display text-gradient-primary">Nexus Lobby</h1>
-          <p className="text-nexus-muted mt-1 text-sm">Configure your devices before joining</p>
+      <div className="min-h-screen w-full bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-2xl mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <NexusMark className="w-5 h-5" />
+            <div>
+              <h1 className="text-[18px] font-semibold">Confirm LiveKit Hardware</h1>
+              <p className="text-[12px] font-mono text-[var(--ink-muted)]">
+                ROOM {id} · Telemetry {consentGiven ? 'enabled' : 'paused'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="min-w-[44px] min-h-[44px] rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] inline-flex items-center justify-center"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
         </div>
-        <div className="p-6 rounded-panel bg-nexus-surface border border-nexus-border shadow-matte-lg max-w-2xl w-full">
-          <PreJoin 
+
+        <motion.div
+          layoutId={reduced ? undefined : 'lobby-local-preview'}
+          transition={MOTION_SPRINGS.snappy}
+          className="p-5 sm:p-6 rounded-lg bg-[var(--surface-1)] border border-[var(--border-control)] shadow-matte-lg max-w-2xl w-full"
+        >
+          <PreJoin
             defaults={{ videoEnabled: true, audioEnabled: true, username: user?.name || '' }}
             onSubmit={(values) => setPreJoinChoices(values)}
             className="nexus-prejoin"
           />
-        </div>
+        </motion.div>
         <style>{`
-          .lk-prejoin { background: transparent !important; }
-          .lk-video-container { border-radius: 12px !important; overflow: hidden; border: 1px solid rgba(255,255,255,0.04); }
-          .lk-button { background: linear-gradient(135deg, #5B57FF 0%, #00D4FF 100%) !important; border-radius: 9999px !important; transition: all 0.2s !important; border: none !important; }
-          .lk-button:hover { opacity: 0.9; }
-          .lk-form-control { background: #16181D !important; border: 1px solid rgba(255,255,255,0.04) !important; border-radius: 12px !important; color: white !important; }
-          .lk-device-menu > button { background: #16181D !important; border: 1px solid rgba(255,255,255,0.04) !important; border-radius: 8px !important; }
+          .nexus-prejoin .lk-prejoin { background: transparent !important; color: var(--ink-primary) !important; }
+          .nexus-prejoin .lk-video-container { border-radius: 10px !important; overflow: hidden; border: 1px solid var(--border-control); background: var(--surface-2) !important; }
+          .nexus-prejoin .lk-button { background: var(--cta-bg) !important; color: var(--cta-ink) !important; border-radius: 4px !important; border: none !important; font-weight: 500 !important; min-height: 44px !important; }
+          .nexus-prejoin .lk-form-control { background: var(--surface-2) !important; border: 1px solid var(--border-control) !important; border-radius: 4px !important; color: var(--ink-primary) !important; min-height: 44px !important; }
+          .nexus-prejoin .lk-device-menu > button { background: var(--surface-2) !important; border: 1px solid var(--border-control) !important; border-radius: 4px !important; color: var(--ink-primary) !important; min-height: 44px !important; }
         `}</style>
       </div>
     );
   }
 
-  // Waiting Room View
   if (meetingState === 'waiting') {
     return (
-      <div className="w-screen h-screen bg-nexus-bg flex flex-col items-center justify-center relative overflow-hidden">
-         <div className="z-10 flex flex-col items-center text-center p-8 max-w-md w-full bg-nexus-surface rounded-panel border border-nexus-border">
-           <div className="w-14 h-14 rounded-full bg-nexus-primary/15 flex items-center justify-center mb-6">
-             <Clock className="w-7 h-7 text-nexus-primary animate-pulse-soft" />
-           </div>
-           <h2 className="text-xl font-semibold font-display mb-2">Waiting for the Host</h2>
-           <p className="text-nexus-muted text-sm mb-8">Please wait, the meeting host will let you in soon.</p>
-           
-           <div className="w-full aspect-video rounded-card overflow-hidden bg-nexus-bg border border-nexus-border relative">
-              <span className="absolute inset-0 flex items-center justify-center text-nexus-muted/30 text-sm">Camera Ready</span>
-           </div>
-         </div>
+      <div className="w-screen h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col items-center justify-center p-6">
+        <div className="p-8 max-w-md w-full bg-[var(--surface-1)] rounded-lg border border-[var(--border-control)] text-center flex flex-col items-center gap-4">
+          <Clock className="w-7 h-7 text-[var(--accent-live)]" />
+          <h2 className="text-[18px] font-semibold">Waiting for host admission</h2>
+          <p className="text-[14px] text-[var(--ink-muted)]">
+            Room {id} uses a waiting room. You will enter automatically once admitted.
+          </p>
+        </div>
       </div>
     );
   }
 
   if (meetingState === 'ended') {
     return (
-      <div className="w-screen h-screen bg-nexus-bg flex flex-col items-center justify-center relative">
-         <div className="p-8 max-w-md w-full bg-nexus-surface rounded-panel text-center border border-nexus-border">
-            <h2 className="text-2xl font-semibold font-display mb-3">Meeting Ended</h2>
-            <p className="text-nexus-muted text-sm mb-6">The host has ended this meeting for all participants.</p>
-            <div className="w-8 h-8 border-2 border-nexus-primary border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-xs text-nexus-muted mt-4">Redirecting to summary...</p>
-         </div>
+      <div className="w-screen h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col items-center justify-center p-6">
+        <div className="p-8 max-w-md w-full bg-[var(--surface-1)] rounded-lg border border-[var(--border-control)] text-center">
+          <h2 className="text-[20px] font-semibold mb-2">Meeting ended</h2>
+          <p className="text-[14px] text-[var(--ink-muted)] mb-5">
+            Redirecting to debrief summary...
+          </p>
+          <div className="w-7 h-7 border-2 border-[var(--accent-live)] border-t-transparent rounded-full animate-spin mx-auto" />
+        </div>
       </div>
     );
   }
@@ -264,40 +316,71 @@ const MeetingRoom = () => {
       token={token}
       serverUrl={wsUrl}
       connect={meetingState === 'active'}
-      className="w-screen h-screen bg-nexus-bg flex flex-col overflow-hidden relative"
+      style={{ height: '100dvh', width: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      className="bg-[var(--surface-canvas)] text-[var(--ink-primary)]"
       onDisconnected={() => navigate('/dashboard')}
     >
       <SocketListener />
-      
-      {/* Absolute Top Timer Header — matte overlay, no blur */}
-      <div className="absolute top-0 left-0 w-full h-12 z-50 pointer-events-none flex items-center justify-between px-4">
-         <div className="flex items-center gap-2 matte-overlay px-3 py-1.5 rounded-pill pointer-events-auto">
-            <span className={`font-mono text-sm font-medium ${warningLevel === 'red' ? 'text-nexus-danger animate-pulse-soft' : warningLevel === 'yellow' ? 'text-nexus-warning' : 'text-nexus-text'}`}>
-              {formatTime(elapsedSecs)}
-            </span>
-         </div>
-         {warningLevel !== 'none' && (
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-pill border pointer-events-auto ${warningLevel === 'red' ? 'bg-nexus-danger/15 border-nexus-danger/30 text-nexus-danger' : 'bg-nexus-warning/15 border-nexus-warning/30 text-nexus-warning'}`}>
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span className="text-xs font-medium">
-                {warningLevel === 'red' ? 'Scheduled time elapsed' : 'Meeting ends in 5 mins'}
-              </span>
-            </div>
-         )}
-         <div className="w-20" /> {/* Spacer */}
-      </div>
 
-      <div className="flex-1 flex flex-col md:flex-row h-full relative pt-12 pb-20">
-        {/* Main Video Area */}
-        <div className="flex-1 relative h-full flex items-center justify-center">
-          <LiveKitGrid />
+      {/* Top Slim Telemetry Strip (no blur) */}
+      <header className="h-12 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--surface-1)] px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <NexusMark className="w-4 h-4 shrink-0" />
+          <span className="font-mono text-[13px] font-medium tabular-nums">
+            {formatTime(elapsedSecs)}
+          </span>
+          <span className="hidden sm:inline font-mono text-[12px] text-[var(--ink-muted)] truncate">
+            ROOM {id}
+          </span>
         </div>
 
-        {/* Dynamic Right Panel — solid Surface, no blur */}
-        {showRightPanel && (
-          <div className="w-full md:w-80 lg:w-96 h-full bg-nexus-surface border-l border-nexus-border flex flex-col z-20 transition-all duration-200">
-            {renderRightPanel()}
-          </div>
+        <div className="flex items-center gap-2">
+          {warningLevel !== 'none' && (
+            <Badge tone={warningLevel === 'red' ? 'danger' : 'warning'}>
+              <span className="inline-flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                {warningLevel === 'red' ? 'Time elapsed' : '5m left'}
+              </span>
+            </Badge>
+          )}
+          <Badge tone={consentGiven ? 'live' : 'neutral'}>
+            {consentGiven ? 'Telemetry active' : 'Telemetry off'}
+          </Badge>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="min-w-[36px] min-h-[36px] px-2 rounded-sm border border-[var(--border-hairline)] hover:bg-[var(--surface-2)] inline-flex items-center justify-center"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Call Stage + Optional Right Drawer */}
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row relative overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          {isWhiteboardStage ? (
+            <>
+              <LiveKitGrid filmstripOnly />
+              <div className="flex-1 min-h-0 p-2 sm:p-3">
+                <WhiteboardPanel />
+              </div>
+            </>
+          ) : (
+            <LiveKitGrid />
+          )}
+        </div>
+
+        {showSideDrawer && (
+          <motion.aside
+            initial={reduced ? false : { x: 24, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            transition={MOTION_SPRINGS.snappy}
+            className="w-full md:w-[340px] lg:w-[360px] h-1/2 md:h-full shrink-0 bg-[var(--surface-1)] border-t md:border-t-0 md:border-l border-[var(--border-control)] flex flex-col z-20 overflow-hidden"
+          >
+            {renderDrawerContent()}
+          </motion.aside>
         )}
       </div>
 

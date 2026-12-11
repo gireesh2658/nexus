@@ -13,13 +13,13 @@ interface Caption {
 export const ClosedCaptions: React.FC = () => {
   const [captions, setCaptions] = useState<Caption[]>([]);
 
-  // Catch the Data Channel broadcasts pushed by livekit_egress.py
-  const onDataReceived = useCallback((msg: ReceivedDataMessage<"captions">) => {
+  const onDataReceived = useCallback((msg: ReceivedDataMessage<'captions'>) => {
     if (!msg.topic || msg.topic === 'captions') {
       try {
-        const textStr = typeof msg.payload === 'string'
-          ? msg.payload
-          : new TextDecoder().decode(msg.payload);
+        const textStr =
+          typeof msg.payload === 'string'
+            ? msg.payload
+            : new TextDecoder().decode(msg.payload);
         const data = JSON.parse(textStr) as {
           participant_id: string;
           text: string;
@@ -32,7 +32,7 @@ export const ClosedCaptions: React.FC = () => {
           id: `${data.participant_id || 'speaker'}-${data.timestamp || Date.now()}`,
           participant_id: data.participant_id || 'Speaker',
           text: data.text,
-          timestamp: data.timestamp || Date.now()
+          timestamp: data.timestamp || Date.now(),
         };
 
         useMeetingStore.getState().appendTranscriptLine({
@@ -44,28 +44,18 @@ export const ClosedCaptions: React.FC = () => {
           timestamp: new Date(newCaption.timestamp).toISOString(),
         });
 
-        setCaptions((prev) => {
-          // Maintain a rolling state of the last 3 spoken sentences
-          const updated = [...prev, newCaption];
-          return updated.slice(Math.max(updated.length - 3, 0));
-        });
-      } catch (e) {
-        console.error("Failed to parse incoming caption data", e);
+        setCaptions((prev) => [...prev, newCaption].slice(-3));
+      } catch {
+        // Ignore malformed caption payload
       }
     }
   }, []);
 
-  // Hook into the LiveKit React SDK
   useDataChannel('captions', onDataReceived);
 
-  // Auto-clear captions if no one has spoken for 15 seconds
   useEffect(() => {
     if (captions.length === 0) return;
-
-    const timer = setTimeout(() => {
-      setCaptions([]);
-    }, 15000);
-
+    const timer = setTimeout(() => setCaptions([]), 15000);
     return () => clearTimeout(timer);
   }, [captions]);
 
@@ -74,48 +64,18 @@ export const ClosedCaptions: React.FC = () => {
   return (
     <div
       data-testid="closed-captions-container"
-      style={{
-        position: 'fixed',
-        bottom: '90px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 50,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '6px',
-        pointerEvents: 'none',
-        maxWidth: '720px',
-        width: '90%',
-      }}
+      className="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 pointer-events-none max-w-[720px] w-[92%]"
     >
       {captions.map((cap) => (
         <div
           key={cap.id}
           data-testid="caption-item"
-          style={{
-            background: 'rgba(15, 23, 42, 0.88)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            borderRadius: '8px',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
-            padding: '8px 16px',
-            color: 'white',
-            fontSize: '15px',
-            lineHeight: '1.4',
-            textAlign: 'center',
-            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.4)',
-            animation: 'fadeInUp 0.3s ease-out',
-          }}
+          className="px-4 py-2 rounded-sm bg-[var(--surface-overlay)] border border-[var(--border-control)] text-[var(--ink-primary)] text-[14px] leading-snug text-center shadow-matte"
         >
-          <span style={{
-            color: '#38bdf8',
-            fontWeight: 600,
-            marginRight: '8px',
-          }}>
+          <span className="font-mono text-[12px] font-medium mr-2 text-[var(--ink-muted)]">
             {cap.participant_id}:
           </span>
-          <span style={{ color: '#f1f5f9' }}>{cap.text}</span>
+          <span>{cap.text}</span>
         </div>
       ))}
     </div>

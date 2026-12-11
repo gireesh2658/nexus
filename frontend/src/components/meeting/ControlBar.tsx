@@ -1,14 +1,36 @@
-import { Mic, MicOff, Video, VideoOff, MonitorUp, PhoneOff, MessageSquare, Palette, Smile, ClosedCaption, XCircle } from 'lucide-react';
+import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLocalParticipant, useRoomContext } from '@livekit/components-react';
 import { useMeetingStore } from '../../store/meetingStore';
-import { useState } from 'react';
-import { socketService } from '../../services/socket';
 import { useAuthStore } from '../../store/authStore';
+import { useThemeStore } from '../../store/themeStore';
+import { socketService } from '../../services/socket';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import {
+  IconMic,
+  IconMicOff,
+  IconCamera,
+  IconCameraOff,
+  IconScreenShare,
+  IconChat,
+  IconWhiteboard,
+  IconCaptions,
+  IconAttention,
+  IconMore,
+  IconLeave,
+  IconEndCall,
+} from '../icons/NexusIcons';
+import { Button } from '../ui/Button';
+import { Switch } from '../ui/Switch';
+import { Modal } from '../ui/Modal';
 
-const EMOJIS = ['👍', '❤️', '👏', '😂', '✋'];
+const SIGNALS = [
+  { code: '+1', label: 'Agree' },
+  { code: 'ACK', label: 'Ack' },
+  { code: 'HAND', label: 'Hand' },
+  { code: 'CLAP', label: 'Clap' },
+];
 
 interface ControlBarProps {
   isHost?: boolean;
@@ -20,53 +42,41 @@ const ControlBar: React.FC<ControlBarProps> = ({ isHost: propIsHost }) => {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const room = useRoomContext();
   const { activePanel, setActivePanel } = useMeetingStore();
-  const [showReactions, setShowReactions] = useState(false);
-  const user = useAuthStore(state => state.user);
-  const currentMeeting = useMeetingStore(state => state.currentMeeting);
+  const user = useAuthStore((state) => state.user);
+  const currentMeeting = useMeetingStore((state) => state.currentMeeting);
+  const { shortcutsEnabled, setShortcutsEnabled } = useThemeStore();
 
-  const isHost = propIsHost !== undefined
-    ? propIsHost
-    : (currentMeeting?.hostId === user?.id || user?.role === 'host');
-
+  const [showMoreSheet, setShowMoreSheet] = useState(false);
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [isEnding, setIsEnding] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
+
+  const isHost =
+    propIsHost !== undefined
+      ? propIsHost
+      : currentMeeting?.hostId === user?.id || user?.role === 'host';
 
   const handleLeave = async () => {
     if (isLeaving) return;
     setIsLeaving(true);
-
     try {
       const targetId = currentMeeting?.id || meetingId;
-
-      // 1. Unpublish and stop owned media tracks
       if (localParticipant) {
         try {
           await localParticipant.setMicrophoneEnabled(false);
           await localParticipant.setCameraEnabled(false);
           await localParticipant.setScreenShareEnabled(false);
-        } catch (trackErr) {
-          console.warn('Track unpublish warning during leave:', trackErr);
+        } catch {
+          // Non-fatal track cleanup warning
         }
       }
-
-      // 2. Emit established socket leave-room event
-      socketService.getSocket()?.emit('leave-room', {
-        meetingId: targetId,
-      });
-
-      // 3. Clear transient meeting state
+      socketService.getSocket()?.emit('leave-room', { meetingId: targetId });
       useMeetingStore.getState().setActivePanel('none');
       useMeetingStore.getState().setConsentGiven(false);
-
-      // 4. Disconnect from LiveKit room
-      if (room) {
-        await room.disconnect(true);
-      }
-
+      if (room) await room.disconnect(true);
       toast.success('Left meeting');
       navigate('/dashboard');
-    } catch (err) {
-      console.error('Error during meeting cleanup:', err);
+    } catch {
       navigate('/dashboard');
     } finally {
       setIsLeaving(false);
@@ -75,35 +85,29 @@ const ControlBar: React.FC<ControlBarProps> = ({ isHost: propIsHost }) => {
 
   const handleEndForAll = async () => {
     if (isEnding) return;
-    if (!window.confirm('Are you sure you want to end this meeting for everyone? This will generate the final AI debrief.')) return;
     setIsEnding(true);
     try {
       const targetId = currentMeeting?.id || meetingId;
       const res = await api.post(`/meetings/${targetId}/end`);
       toast.success('Meeting ended. Generating debrief...');
 
-      // Cleanup local tracks before navigating
       if (localParticipant) {
         try {
           await localParticipant.setMicrophoneEnabled(false);
           await localParticipant.setCameraEnabled(false);
           await localParticipant.setScreenShareEnabled(false);
-        } catch (e) {
-          console.warn('Track cleanup on end:', e);
+        } catch {
+          // Non-fatal cleanup
         }
       }
-
-      if (room) {
-        await room.disconnect(true);
-      }
-
+      if (room) await room.disconnect(true);
       const finalId = res.data?.meetingId || targetId;
+      setShowEndConfirm(false);
       navigate(`/meeting/${finalId}/summary`);
     } catch (err: unknown) {
       setIsEnding(false);
       const axiosErr = err as { response?: { data?: { error?: string } }; message?: string };
-      const errorMsg = axiosErr.response?.data?.error || axiosErr.message || 'Failed to end meeting';
-      toast.error(errorMsg);
+      toast.error(axiosErr.response?.data?.error || axiosErr.message || 'Failed to end meeting');
     }
   };
 
@@ -119,122 +123,285 @@ const ControlBar: React.FC<ControlBarProps> = ({ isHost: propIsHost }) => {
     await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
   };
 
+  const sendSignal = (code: string) => {
+    socketService.getSocket()?.emit('meeting-reaction', { meetingId, emoji: code });
+    setShowMoreSheet(false);
+  };
+
+  const dockBtnClass = (active: boolean, danger = false) =>
+    `min-w-[44px] min-h-[44px] px-2.5 rounded-sm border flex items-center justify-center gap-1.5 text-[13px] font-medium transition-[background-color,border-color,color,transform] duration-[90ms] active:scale-[0.98] ${
+      danger
+        ? 'bg-[var(--status-danger)] text-[var(--status-danger-ink)] border-transparent'
+        : active
+          ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+          : 'bg-[var(--surface-2)] text-[var(--ink-primary)] border-[var(--border-control)] hover:bg-[var(--surface-3)]'
+    }`;
+
   return (
-    <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 p-2 rounded-pill matte-overlay z-50">
-      
-      <button 
-        onClick={toggleMic}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${!isMicrophoneEnabled ? 'bg-nexus-danger/15 text-nexus-danger border border-nexus-danger/30' : 'hover:bg-white/10'}`}
-        title={isMicrophoneEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
+    <>
+      {/* Fixed Bottom Machined Dock */}
+      <div
+        role="toolbar"
+        aria-label="Meeting controls"
+        className="w-full h-[72px] shrink-0 border-t border-[var(--border-hairline)] bg-[var(--surface-1)] px-3 sm:px-6 flex items-center justify-between gap-2 z-40"
       >
-        {!isMicrophoneEnabled ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-      </button>
+        {/* Left: Core AV Controls (always visible on 360px+) */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleMic}
+            aria-label={isMicrophoneEnabled ? 'Mute microphone' : 'Unmute microphone'}
+            aria-pressed={!isMicrophoneEnabled}
+            className={dockBtnClass(!isMicrophoneEnabled, !isMicrophoneEnabled)}
+            title={isMicrophoneEnabled ? 'Mute (M)' : 'Unmute (M)'}
+          >
+            {!isMicrophoneEnabled ? <IconMicOff className="w-5 h-5" /> : <IconMic className="w-5 h-5" />}
+            <span className="hidden lg:inline">{isMicrophoneEnabled ? 'Mute' : 'Muted'}</span>
+          </button>
 
-      <button 
-        onClick={toggleCamera}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${!isCameraEnabled ? 'bg-nexus-danger/15 text-nexus-danger border border-nexus-danger/30' : 'hover:bg-white/10'}`}
-        title={isCameraEnabled ? 'Turn Off Camera' : 'Turn On Camera'}
-      >
-        {!isCameraEnabled ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
-      </button>
+          <button
+            type="button"
+            onClick={toggleCamera}
+            aria-label={isCameraEnabled ? 'Turn off camera' : 'Turn on camera'}
+            aria-pressed={!isCameraEnabled}
+            className={dockBtnClass(!isCameraEnabled, !isCameraEnabled)}
+            title={isCameraEnabled ? 'Camera off (V)' : 'Camera on (V)'}
+          >
+            {!isCameraEnabled ? <IconCameraOff className="w-5 h-5" /> : <IconCamera className="w-5 h-5" />}
+            <span className="hidden lg:inline">{isCameraEnabled ? 'Video' : 'Cam off'}</span>
+          </button>
+        </div>
 
-      <div className="w-px h-8 bg-nexus-border mx-2" />
+        {/* Center: Desktop Secondary Controls (collapsed cleanly on <768px) */}
+        <div className="hidden md:flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleScreenShare}
+            aria-label="Toggle screen share"
+            aria-pressed={isScreenShareEnabled}
+            className={dockBtnClass(isScreenShareEnabled)}
+          >
+            <IconScreenShare className="w-5 h-5" />
+            <span className="hidden xl:inline">Share</span>
+          </button>
 
-      <div className="relative">
-        {showReactions && (
-          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-4 p-2 matte-overlay rounded-panel flex gap-2 shadow-matte-lg animate-in slide-in-from-bottom-2">
-            {EMOJIS.map(emoji => (
-              <button
-                key={emoji}
-                onClick={() => {
-                  socketService.getSocket()?.emit('meeting-reaction', { meetingId, emoji });
-                  setShowReactions(false);
-                }}
-                className="w-10 h-10 text-2xl hover:bg-white/10 rounded-xl transition-transform hover:scale-110 active:scale-95"
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-        )}
-        <button 
-          onClick={() => setShowReactions(!showReactions)}
-          className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${showReactions ? 'bg-nexus-cyan/15 text-nexus-cyan border border-nexus-cyan/30' : 'hover:bg-white/10'}`}
-          title="Send Reaction"
-        >
-          <Smile className="w-5 h-5" />
-        </button>
+          <button
+            type="button"
+            onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
+            aria-label="Toggle chat drawer"
+            aria-pressed={activePanel === 'chat'}
+            className={dockBtnClass(activePanel === 'chat')}
+          >
+            <IconChat className="w-5 h-5" />
+            <span className="hidden xl:inline">Chat</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="whiteboard-toggle-btn"
+            onClick={() => setActivePanel(activePanel === 'whiteboard' ? 'none' : 'whiteboard')}
+            aria-label="Toggle whiteboard stage"
+            aria-pressed={activePanel === 'whiteboard'}
+            className={dockBtnClass(activePanel === 'whiteboard')}
+          >
+            <IconWhiteboard className="w-5 h-5" />
+            <span className="hidden xl:inline">Board</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActivePanel(activePanel === 'transcript' ? 'none' : 'transcript')}
+            aria-label="Toggle live transcript"
+            aria-pressed={activePanel === 'transcript'}
+            className={dockBtnClass(activePanel === 'transcript')}
+          >
+            <IconCaptions className="w-5 h-5" />
+            <span className="hidden xl:inline">Transcript</span>
+          </button>
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => setActivePanel(activePanel === 'intelligence' ? 'none' : 'intelligence')}
+              aria-label="Toggle host controls and estimates"
+              aria-pressed={activePanel === 'intelligence'}
+              className={dockBtnClass(activePanel === 'intelligence')}
+            >
+              <IconAttention className="w-5 h-5" />
+              <span className="hidden xl:inline">Host</span>
+            </button>
+          )}
+        </div>
+
+        {/* Right: Overflow Sheet + Leave / End */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="dock-more-btn"
+            onClick={() => setShowMoreSheet(true)}
+            aria-label="More meeting tools and signals"
+            className={dockBtnClass(showMoreSheet)}
+          >
+            <IconMore className="w-5 h-5" />
+          </button>
+
+          {isHost && (
+            <button
+              type="button"
+              data-testid="end-for-all-btn"
+              onClick={() => setShowEndConfirm(true)}
+              disabled={isEnding || isLeaving}
+              className="hidden sm:inline-flex min-h-[44px] px-3.5 rounded-sm bg-[var(--status-danger)] text-[var(--status-danger-ink)] items-center justify-center gap-2 text-[13px] font-medium hover:opacity-90 disabled:opacity-50"
+            >
+              <IconEndCall className="w-4 h-4" />
+              <span>End</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="leave-meeting-btn"
+            onClick={handleLeave}
+            disabled={isLeaving || isEnding}
+            aria-label="Leave meeting"
+            className="min-w-[44px] min-h-[44px] px-3 rounded-sm bg-[var(--surface-2)] hover:bg-[var(--surface-3)] border border-[var(--border-control)] text-[var(--ink-primary)] inline-flex items-center justify-center gap-1.5 text-[13px] font-medium disabled:opacity-50"
+          >
+            <IconLeave className="w-5 h-5 text-[var(--status-danger)]" />
+            <span className="hidden sm:inline">Leave</span>
+          </button>
+        </div>
       </div>
 
-      <button 
-        onClick={toggleScreenShare}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isScreenShareEnabled ? 'bg-nexus-primary/15 text-nexus-primary border border-nexus-primary/30' : 'hover:bg-white/10'}`}
-        title="Share Screen"
+      {/* Overflow Sheet (360px Mobile Dock Tools + Signals + Keyboard Shortcut Toggle) */}
+      <Modal
+        isOpen={showMoreSheet}
+        onClose={() => setShowMoreSheet(false)}
+        title="Meeting tools and preferences"
       >
-        <MonitorUp className="w-5 h-5" />
-      </button>
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-2 gap-2.5 md:hidden">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setActivePanel(activePanel === 'chat' ? 'none' : 'chat');
+                setShowMoreSheet(false);
+              }}
+            >
+              <IconChat className="w-4 h-4" />
+              Chat
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setActivePanel(activePanel === 'whiteboard' ? 'none' : 'whiteboard');
+                setShowMoreSheet(false);
+              }}
+            >
+              <IconWhiteboard className="w-4 h-4" />
+              Whiteboard
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setActivePanel(activePanel === 'transcript' ? 'none' : 'transcript');
+                setShowMoreSheet(false);
+              }}
+            >
+              <IconCaptions className="w-4 h-4" />
+              Transcript
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void toggleScreenShare();
+                setShowMoreSheet(false);
+              }}
+            >
+              <IconScreenShare className="w-4 h-4" />
+              Share
+            </Button>
+            {isHost && (
+              <Button
+                variant="secondary"
+                className="col-span-2"
+                onClick={() => {
+                  setActivePanel(activePanel === 'intelligence' ? 'none' : 'intelligence');
+                  setShowMoreSheet(false);
+                }}
+              >
+                <IconAttention className="w-4 h-4" />
+                Host controls &amp; estimates
+              </Button>
+            )}
+          </div>
 
-      <button 
-        onClick={() => setActivePanel(activePanel === 'chat' ? 'none' : 'chat')}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${activePanel === 'chat' ? 'bg-nexus-cyan/15 text-nexus-cyan border border-nexus-cyan/30' : 'hover:bg-white/10'}`}
-        title="Toggle Chat"
-      >
-        <MessageSquare className="w-5 h-5" />
-      </button>
+          <div>
+            <p className="text-[12px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-2.5">
+              Quick signals (non-verbal)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {SIGNALS.map((sig) => (
+                <Button
+                  key={sig.code}
+                  type="button"
+                  variant="secondary"
+                  onClick={() => sendSignal(sig.code)}
+                >
+                  <span className="font-mono text-[12px]">{sig.code}</span>
+                  <span>{sig.label}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
 
-      <button 
-        onClick={() => setActivePanel(activePanel === 'whiteboard' ? 'none' : 'whiteboard')}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${activePanel === 'whiteboard' ? 'bg-[#FFD600]/15 text-[#FFD600] border border-[#FFD600]/30' : 'hover:bg-white/10'}`}
-        title="Toggle Whiteboard"
-      >
-        <Palette className="w-5 h-5" />
-      </button>
+          <div className="pt-3 border-t border-[var(--border-hairline)]">
+            <Switch
+              testId="room-shortcuts-switch"
+              checked={shortcutsEnabled}
+              onChange={setShortcutsEnabled}
+              label="Single-key shortcuts (M, V, C, W)"
+              description="Automatically suspended while typing in inputs. Turn off to avoid accidental triggers."
+            />
+          </div>
 
-      <button 
-        onClick={() => setActivePanel(activePanel === 'transcript' ? 'none' : 'transcript')}
-        className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${activePanel === 'transcript' ? 'bg-nexus-success/15 text-nexus-success border border-nexus-success/30' : 'hover:bg-white/10'}`}
-        title="Live Transcript"
-      >
-        <ClosedCaption className="w-5 h-5" />
-      </button>
-
-      <div className="w-px h-8 bg-nexus-border mx-2" />
-
-      {isHost && (
-        <button 
-          data-testid="end-for-all-btn"
-          onClick={handleEndForAll}
-          disabled={isEnding || isLeaving}
-          className={`px-5 h-12 rounded-pill flex items-center justify-center gap-2 bg-nexus-danger hover:opacity-90 transition-opacity text-white font-medium text-sm border border-nexus-danger ${isEnding ? 'opacity-70 cursor-not-allowed' : ''}`}
-        >
-          {isEnding ? (
-            <>
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              Ending...
-            </>
-          ) : (
-            <>
-              <XCircle className="w-4 h-4" />
-              End for All
-            </>
+          {isHost && (
+            <div className="pt-3 border-t border-[var(--border-hairline)] sm:hidden">
+              <Button
+                type="button"
+                variant="danger"
+                fullWidth
+                onClick={() => {
+                  setShowMoreSheet(false);
+                  setShowEndConfirm(true);
+                }}
+              >
+                <IconEndCall className="w-4 h-4" />
+                End meeting for everyone
+              </Button>
+            </div>
           )}
-        </button>
-      )}
+        </div>
+      </Modal>
 
-      <button 
-        onClick={handleLeave}
-        disabled={isLeaving || isEnding}
-        className={`w-16 h-12 rounded-pill flex items-center justify-center bg-nexus-surface hover:bg-nexus-surfaceHover border border-nexus-border transition-colors text-nexus-danger ml-1 ${isLeaving ? 'opacity-70 cursor-not-allowed' : ''}`}
-        title="Leave Meeting"
+      {/* Accessible End-for-All Confirmation Modal (replaces browser confirm()) */}
+      <Modal
+        isOpen={showEndConfirm}
+        onClose={() => setShowEndConfirm(false)}
+        title="End meeting for all participants?"
       >
-        {isLeaving ? (
-          <div className="w-4 h-4 border-2 border-nexus-danger border-t-transparent rounded-full animate-spin" />
-        ) : (
-          <PhoneOff className="w-5 h-5" />
-        )}
-      </button>
-
-    </div>
+        <p className="text-[14px] text-[var(--ink-muted)] mb-6 leading-relaxed">
+          All participants will be disconnected immediately. If speech captions were enabled, Nexus will trigger the final Gemini debrief generation.
+        </p>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <Button variant="secondary" onClick={() => setShowEndConfirm(false)} disabled={isEnding}>
+            Cancel
+          </Button>
+          <Button variant="danger" isLoading={isEnding} onClick={handleEndForAll}>
+            End meeting for all
+          </Button>
+        </div>
+      </Modal>
+    </>
   );
 };
 

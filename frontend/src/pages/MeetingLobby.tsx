@@ -1,79 +1,140 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Shield, CheckCircle, Video, Mic, MicOff, VideoOff, ArrowRight, Brain, Layers } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { ArrowLeft, ArrowRight, ShieldCheck, Sun, Moon } from 'lucide-react';
 import { meetingService } from '../services/meetingService';
-import type { Meeting } from '../types';
-import toast from 'react-hot-toast';
+import api from '../services/api';
+import { useAuthStore } from '../store/authStore';
 import { useMeetingStore } from '../store/meetingStore';
+import { useThemeStore } from '../store/themeStore';
+import type { Meeting } from '../types';
+import { calculateRms } from '../utils/audioMath';
+import { MOTION_SPRINGS } from '../utils/motion';
+import toast from 'react-hot-toast';
+import {
+  NexusMark,
+  IconMic,
+  IconMicOff,
+  IconCamera,
+  IconCameraOff,
+} from '../components/icons/NexusIcons';
+import { Button } from '../components/ui/Button';
+import { Switch } from '../components/ui/Switch';
+import { Badge } from '../components/ui/Badge';
+import { ErrorBanner, PermissionDeniedCard, Skeleton } from '../components/ui/States';
 
 const MeetingLobby = () => {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
-  
+  const user = useAuthStore((s) => s.user);
+  const updateUser = useAuthStore((s) => s.updateUser);
+  const { theme, toggleTheme, isMotionReduced } = useThemeStore();
+
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [hasConsent, setHasConsent] = useState(false);
-  const [isConsentGiven, setIsConsentGiven] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Per-purpose consent switches (calibrated individually instead of a bundled checkbox)
+  const [telemetryOptIn, setTelemetryOptIn] = useState<boolean>(
+    user?.aiPreferences?.focusDetection ?? true
+  );
+  const [captionsOptIn, setCaptionsOptIn] = useState<boolean>(
+    user?.aiPreferences?.transcription ?? true
+  );
   const [isJoining, setIsJoining] = useState(false);
-  
+
   const { isMicMuted, isCameraOff, toggleMic, toggleCamera } = useMeetingStore();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+
+  const reduced = isMotionReduced();
+  const displayedMicLevel = !localStream || isMicMuted ? 0 : micLevel;
 
   const initPreview = useCallback(async () => {
+    setPermissionDenied(false);
     try {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       streamRef.current = stream;
       setLocalStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
-    } catch (err) {
-      console.warn('Camera/Microphone preview access not granted:', err);
+    } catch {
+      setPermissionDenied(true);
     }
   }, []);
 
+  // Measure real RMS mic level for hardware readiness feedback
+  useEffect(() => {
+    if (!localStream || isMicMuted) {
+      return;
+    }
+    const audioTracks = localStream.getAudioTracks();
+    if (audioTracks.length === 0) return;
+
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    let rafId = 0;
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = new AudioCtx();
+      const src = ctx.createMediaStreamSource(localStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+
+      const sample = () => {
+        analyser.getByteTimeDomainData(buf);
+        const rms = calculateRms(buf);
+        setMicLevel(Math.min(100, Math.round(rms * 320)));
+        rafId = requestAnimationFrame(sample);
+      };
+      rafId = requestAnimationFrame(sample);
+    } catch {
+      // Non-fatal in environments without WebAudio
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (ctx) {
+        void ctx.close().catch(() => {});
+      }
+    };
+  }, [localStream, isMicMuted]);
+
   const fetchMeeting = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
     try {
       if (!roomId) return;
       const data = await meetingService.getMeetingByRoomCode(roomId);
       const m = data.meeting;
 
       if (!m) {
-        toast.error('Meeting not found');
-        navigate('/meetings');
+        setLoadError('Meeting not found or access revoked.');
         return;
       }
-
-      // Check terminal state before offering Join or initializing camera preview
       if (m.status === 'ended') {
-        toast('This meeting has already ended. Redirecting to summary debrief...');
+        toast('This meeting has ended. Opening debrief summary.');
         navigate(`/meeting/${m.id}/summary`);
         return;
       }
-
-      if (m.status === 'expired') {
-        toast.error('This meeting has expired and cannot be joined.');
-        navigate('/meetings');
-        return;
-      }
-
-      if (m.status === 'cancelled') {
-        toast.error('This meeting was cancelled.');
-        navigate('/meetings');
+      if (m.status === 'expired' || m.status === 'cancelled') {
+        setLoadError(`Cannot join: this meeting is ${m.status}.`);
         return;
       }
 
       setMeeting(m);
-      // Valid non-terminal meeting: initialize camera preview
-      initPreview();
+      void initPreview();
     } catch (err: unknown) {
-      console.error(err);
       const axiosErr = err as { response?: { data?: { error?: string } } };
-      const errorMsg = axiosErr.response?.data?.error || 'Failed to fetch meeting';
-      toast.error(errorMsg);
-      navigate('/meetings');
+      setLoadError(axiosErr.response?.data?.error || 'Could not verify room status.');
     } finally {
       setIsLoading(false);
     }
@@ -83,178 +144,308 @@ const MeetingLobby = () => {
     const t = setTimeout(() => { void fetchMeeting(); }, 0);
     return () => {
       clearTimeout(t);
-      streamRef.current?.getTracks().forEach(tTrack => tTrack.stop());
+      streamRef.current?.getTracks().forEach((tr) => tr.stop());
     };
   }, [fetchMeeting]);
 
   useEffect(() => {
     if (localStream) {
-      localStream.getAudioTracks().forEach(track => track.enabled = !isMicMuted);
-      localStream.getVideoTracks().forEach(track => track.enabled = !isCameraOff);
+      localStream.getAudioTracks().forEach((t) => { t.enabled = !isMicMuted; });
+      localStream.getVideoTracks().forEach((t) => { t.enabled = !isCameraOff; });
     }
   }, [isMicMuted, isCameraOff, localStream]);
 
-  const handleJoin = async () => {
+  const enterRoom = async (withAnalyticsConsent: boolean) => {
     if (!meeting || isJoining) return;
-    
-    // Guard against joining if status transitioned to terminal
-    if (meeting.status === 'ended') {
-      toast.error('This meeting has ended.');
-      navigate(`/meeting/${meeting.id}/summary`);
-      return;
-    }
-    if (meeting.status === 'expired' || meeting.status === 'cancelled') {
-      toast.error(`Cannot join: meeting is ${meeting.status}.`);
-      navigate('/meetings');
-      return;
-    }
-
     setIsJoining(true);
-
-    if (meeting.analyticsEnabled && !isConsentGiven) {
-      try {
+    try {
+      const store = useMeetingStore.getState();
+      if (withAnalyticsConsent && meeting.analyticsEnabled) {
         await meetingService.giveConsent(meeting.id);
-        setIsConsentGiven(true);
-        useMeetingStore.getState().setConsentGiven(true);
-      } catch (err) {
-        console.error(err);
-        setIsJoining(false);
-        return toast.error('Failed to record consent');
+        // Persist user's per-purpose preferences cleanly so backend egress honors captions toggle too
+        try {
+          const updated = await api.patch('/auth/profile', {
+            aiPreferences: {
+              focusDetection: telemetryOptIn,
+              transcription: captionsOptIn,
+            },
+          });
+          if (updated.data?.user) updateUser(updated.data.user);
+        } catch {
+          // Profile preference sync failure should not block entering with explicit consent
+        }
+        store.setConsentGiven(telemetryOptIn);
+        store.setSessionAiPrefs({ telemetry: telemetryOptIn, captions: captionsOptIn });
+      } else {
+        store.setConsentGiven(false);
+        store.setSessionAiPrefs({ telemetry: false, captions: false });
       }
-    } else if (hasConsent) {
-      useMeetingStore.getState().setConsentGiven(true);
-    }
 
-    // Stop local preview stream to free device for actual meeting room
-    localStream?.getTracks().forEach(t => t.stop());
-    navigate(`/room/${roomId}`);
+      localStream?.getTracks().forEach((t) => t.stop());
+      navigate(`/room/${roomId}`, { state: { fromLobby: true, skipConsentAnalytics: !withAnalyticsConsent } });
+    } catch (err: unknown) {
+      setIsJoining(false);
+      const axiosErr = err as { response?: { data?: { error?: string } } };
+      toast.error(axiosErr.response?.data?.error || 'Failed to record room consent.');
+    }
   };
 
   if (isLoading) {
-    return <div className="min-h-screen bg-nexus-bg flex items-center justify-center text-nexus-muted">Verifying meeting security...</div>;
+    return (
+      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6 flex items-center justify-center">
+        <div className="max-w-[1040px] w-full grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <Skeleton className="lg:col-span-6 aspect-video w-full" />
+          <div className="lg:col-span-6 flex flex-col gap-4">
+            <Skeleton className="h-8 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  if (!meeting) return null;
+  if (loadError || !meeting) {
+    return (
+      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6 flex flex-col items-center justify-center gap-6">
+        <div className="max-w-lg w-full">
+          <ErrorBanner
+            title="Unable to enter lobby"
+            message={loadError || 'Meeting unavailable.'}
+            onRetry={() => void fetchMeeting()}
+          />
+          <div className="mt-4">
+            <Link to="/meetings" className="text-[14px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)] inline-flex items-center gap-2">
+              <ArrowLeft className="w-4 h-4" />
+              Back to meetings
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const anyPurposeSelected = telemetryOptIn || captionsOptIn;
 
   return (
-    <div className="min-h-screen bg-nexus-bg text-nexus-text flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-2 gap-10 z-10">
-        
-        {/* Left Side: Camera Preview */}
-        <div className="flex flex-col gap-4">
-          {/* Device check strip */}
-          <div className="flex items-center gap-4 text-xs text-nexus-muted">
-            <span className="flex items-center gap-1.5">
-              <Mic className="w-3.5 h-3.5" /> Default Microphone ▾
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Video className="w-3.5 h-3.5" /> Default Camera ▾
-            </span>
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col">
+      {/* Lobby Top Bar */}
+      <header className="border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/dashboard"
+              className="min-w-[44px] min-h-[44px] -ml-2 px-2.5 rounded-sm inline-flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-2)]"
+              aria-label="Return to workspace dashboard"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </Link>
+            <NexusMark className="w-5 h-5 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="text-[15px] font-semibold truncate">{meeting.title}</h1>
+              <p className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums truncate">
+                ROOM {meeting.roomCode} · Host {(meeting.host as { name?: string })?.name || 'Host'}
+              </p>
+            </div>
           </div>
 
-          {/* Video preview with vignette */}
-          <div className="aspect-video bg-black rounded-panel overflow-hidden border border-nexus-border relative">
-            {isCameraOff ? (
-              <div className="absolute inset-0 flex items-center justify-center text-nexus-muted">
-                <VideoOff className="w-14 h-14 opacity-30" />
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="min-w-[44px] min-h-[44px] rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] inline-flex items-center justify-center shrink-0"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-6 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+        {/* Left Pane: Hardware Check & Live Video Preview */}
+        <section aria-labelledby="lobby-hardware-heading" className="lg:col-span-6 flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <h2 id="lobby-hardware-heading" className="text-[13px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+              Hardware pre-flight
+            </h2>
+            <Badge tone={permissionDenied ? 'warning' : 'live'}>
+              {permissionDenied ? 'Permission blocked' : 'Local preview only'}
+            </Badge>
+          </div>
+
+          <motion.div
+            layoutId={reduced ? undefined : 'lobby-local-preview'}
+            transition={MOTION_SPRINGS.snappy}
+            className="aspect-video w-full rounded-lg bg-[var(--surface-1)] border border-[var(--border-control)] overflow-hidden relative flex items-center justify-center shadow-matte"
+          >
+            {isCameraOff || permissionDenied ? (
+              <div className="flex flex-col items-center gap-2 text-[var(--ink-muted)] px-4 text-center">
+                <IconCameraOff className="w-8 h-8" />
+                <span className="text-[13px]">
+                  {permissionDenied ? 'Camera permission unavailable' : 'Camera preview muted'}
+                </span>
               </div>
             ) : (
-              <video 
-                ref={videoRef} 
-                autoPlay 
-                playsInline 
-                muted 
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
                 className="w-full h-full object-cover scale-x-[-1]"
               />
             )}
-            {/* Soft vignette overlay */}
-            <div className="absolute inset-0 pointer-events-none" style={{ background: 'radial-gradient(circle at center, transparent 50%, rgba(10,11,14,0.4) 100%)' }} />
-            
-            {/* Name label */}
-            <div className="absolute bottom-4 left-4 video-label text-sm font-medium">
-              {meeting.host?.name || 'You'}
+
+            <div className="absolute bottom-3 left-3 video-label text-[12px] font-medium">
+              {user?.name || 'You'}
+            </div>
+          </motion.div>
+
+          {/* Device Toggles + Live Audio Meter */}
+          <div className="p-4 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant={isMicMuted ? 'danger' : 'secondary'}
+                onClick={toggleMic}
+                aria-pressed={isMicMuted}
+              >
+                {isMicMuted ? <IconMicOff className="w-4 h-4" /> : <IconMic className="w-4 h-4" />}
+                <span>{isMicMuted ? 'Unmute mic' : 'Mute mic'}</span>
+              </Button>
+              <Button
+                type="button"
+                variant={isCameraOff ? 'danger' : 'secondary'}
+                onClick={toggleCamera}
+                aria-pressed={isCameraOff}
+              >
+                {isCameraOff ? <IconCameraOff className="w-4 h-4" /> : <IconCamera className="w-4 h-4" />}
+                <span>{isCameraOff ? 'Enable cam' : 'Mute cam'}</span>
+              </Button>
             </div>
 
-            {/* Floating matte control pill */}
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2.5 rounded-pill matte-overlay">
-              <button 
-                onClick={toggleMic}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${isMicMuted ? 'bg-nexus-danger/20 text-nexus-danger' : 'hover:bg-white/10'}`}
+            <div className="flex items-center gap-3 min-w-[140px]">
+              <span className="text-[11px] font-mono text-[var(--ink-muted)] shrink-0">INPUT</span>
+              <div
+                className="flex-1 h-2 rounded-xs bg-[var(--surface-2)] border border-[var(--border-hairline)] overflow-hidden"
+                role="meter"
+                aria-label="Microphone input level"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={displayedMicLevel}
               >
-                {isMicMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-              </button>
-              <button 
-                onClick={toggleCamera}
-                className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${isCameraOff ? 'bg-nexus-danger/20 text-nexus-danger' : 'hover:bg-white/10'}`}
-              >
-                {isCameraOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
-              </button>
-              <button className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
-                <Layers className="w-5 h-5" />
-              </button>
+                <div
+                  className="h-full bg-[var(--accent-live)] transition-[width] duration-[90ms]"
+                  style={{ width: `${displayedMicLevel}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums w-8 text-right">
+                {displayedMicLevel}%
+              </span>
             </div>
           </div>
-        </div>
 
-        {/* Right Side: Details & Consent */}
-        <div className="flex flex-col justify-center">
-          <h2 className="text-2xl font-semibold font-display mb-1">{meeting.title}</h2>
-          <p className="text-nexus-muted text-sm mb-8">Host: {(meeting.host as { name?: string })?.name || 'Meeting Host'}</p>
+          {permissionDenied && (
+            <PermissionDeniedCard deviceLabel="Camera & Microphone" onRetry={() => void initPreview()} />
+          )}
+        </section>
 
-          {/* Badges */}
-          <div className="flex flex-col gap-3 mb-8">
-            <div className="bg-nexus-surface p-4 rounded-card flex items-start gap-3 border border-nexus-border">
-              <Shield className="w-5 h-5 text-nexus-success shrink-0 mt-0.5" />
-              <div>
-                <h4 className="font-medium text-sm text-nexus-success">Zero-Trust Secured</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Your identity is verified. No public links are used.</p>
-              </div>
-            </div>
-            
-            {meeting.analyticsEnabled && (
-              <div className="bg-nexus-surface p-4 rounded-card flex items-start gap-3 border border-nexus-border">
-                <Brain className="w-5 h-5 text-nexus-primary shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-medium text-sm text-nexus-primary">AI Analytics Active</h4>
-                  <p className="text-xs text-nexus-muted mt-0.5">Visual and audio signals will be processed locally or securely to compute focus metrics.</p>
-                </div>
+        {/* Right Pane: Itemized Consent & Data-Boundary Ledger */}
+        <section aria-labelledby="lobby-consent-heading" className="lg:col-span-6 flex flex-col gap-5">
+          <div>
+            <h2 id="lobby-consent-heading" className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+              Session privacy and telemetry consent
+            </h2>
+            <p className="text-[14px] text-[var(--ink-muted)] mt-1 leading-relaxed">
+              Choose each pipeline individually. Video frames always remain in your browser.
+            </p>
+          </div>
+
+          <div className="rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] px-4 py-1">
+            {meeting.analyticsEnabled ? (
+              <>
+                <Switch
+                  testId="consent-telemetry-switch"
+                  checked={telemetryOptIn}
+                  onChange={setTelemetryOptIn}
+                  label="Focus telemetry estimates (optional)"
+                  description="MediaPipe gaze + RMS audio run locally; 2s numeric estimate bands publish to LiveKit telemetry channel and persist in TimescaleDB focus_events for 90 days."
+                />
+                <Switch
+                  testId="consent-captions-switch"
+                  checked={captionsOptIn}
+                  onChange={setCaptionsOptIn}
+                  label="Live server captions & Gemini debriefs (optional)"
+                  description="Room audio streams via LiveKit SFU to Nexus Analysis API (Faster-Whisper), persists transcripts in Postgres, and sends text to Google Gemini when the meeting ends."
+                />
+              </>
+            ) : (
+              <div className="py-4 text-[13px] text-[var(--ink-muted)]">
+                Analytics and AI capture are disabled by the host for this meeting.
               </div>
             )}
+
+            <div className="py-3.5 flex items-start gap-3">
+              <ShieldCheck className="w-4 h-4 text-[var(--status-success)] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
+                <span className="font-semibold text-[var(--ink-primary)] block mb-0.5">
+                  Invite-only entry &amp; manual host moderation
+                </span>
+                Room tokens verify your signed invite membership. Hosts can mute, lock, spotlight, or remove participants. No automated toxicity classifier runs in this build.
+              </div>
+            </div>
           </div>
 
-          {/* Consent Checkbox */}
-          {meeting.analyticsEnabled && (
-            <label className="flex items-start gap-3 cursor-pointer group mb-8 p-4 rounded-card bg-nexus-surface border border-nexus-border hover:border-nexus-borderHover transition-colors">
-              <div className="relative flex items-center justify-center mt-0.5">
-                <input 
-                  type="checkbox" 
-                  data-testid="consent-checkbox"
-                  className="peer sr-only"
-                  checked={hasConsent}
-                  onChange={(e) => setHasConsent(e.target.checked)}
-                />
-                <div className="w-5 h-5 border-2 border-nexus-muted rounded peer-checked:bg-nexus-primary peer-checked:border-nexus-primary transition-colors flex items-center justify-center">
-                  <CheckCircle className="w-4 h-4 text-white opacity-0 peer-checked:opacity-100 scale-50 peer-checked:scale-100 transition-all" />
-                </div>
-              </div>
-              <span className="text-sm text-nexus-muted group-hover:text-nexus-text transition-colors">
-                I consent to collecting my identity-linked visual focus metrics, speech transcripts, and AI-generated meeting debriefs for this session.
-              </span>
-            </label>
-          )}
+          {/* Equal-Weight Join Choices */}
+          <div className="flex flex-col gap-3">
+            {meeting.analyticsEnabled ? (
+              <>
+                <Button
+                  data-testid="join-now-btn"
+                  type="button"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  isLoading={isJoining}
+                  disabled={!anyPurposeSelected}
+                  onClick={() => void enterRoom(true)}
+                >
+                  <span>Consent to selected &amp; enter room</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Button>
 
-          {/* Join Button */}
-          <button 
-            data-testid="join-now-btn"
-            onClick={handleJoin}
-            disabled={(meeting.analyticsEnabled && !hasConsent) || isJoining}
-            className="w-full py-4 rounded-pill font-semibold text-lg btn-signal flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isJoining ? 'Connecting...' : 'Join now'}
-            <ArrowRight className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
+                <Button
+                  data-testid="join-without-analytics-btn"
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
+                  disabled={isJoining}
+                  onClick={() => void enterRoom(false)}
+                >
+                  Join without analytics
+                </Button>
+
+                <p className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
+                  Entering without analytics stops your browser from sending focus estimates. Room audio transcription follows the consent state previously recorded for your attendance in this session.
+                </p>
+              </>
+            ) : (
+              <Button
+                data-testid="join-now-btn"
+                type="button"
+                variant="primary"
+                size="lg"
+                fullWidth
+                isLoading={isJoining}
+                onClick={() => void enterRoom(false)}
+              >
+                <span>Enter meeting room</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </section>
+      </main>
     </div>
   );
 };

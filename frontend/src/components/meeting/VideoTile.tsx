@@ -3,8 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useMeetingAI } from '../../hooks/useMeetingAI';
 import { useMeetingStore } from '../../store/meetingStore';
 import { useAuthStore } from '../../store/authStore';
+import { useThemeStore } from '../../store/themeStore';
 import { socketService } from '../../services/socket';
-import { Brain, Volume2, MicOff, AlertCircle } from 'lucide-react';
+import { getAttentionBand } from '../../utils/telemetryBands';
+import { MOTION_DURATIONS, MOTION_EASINGS, MOTION_SPRINGS } from '../../utils/motion';
+import { IconMicOff } from '../icons/NexusIcons';
+import { AlertCircle, Volume2 } from 'lucide-react';
 
 interface VideoTileProps {
   stream?: MediaStream | null;
@@ -15,6 +19,7 @@ interface VideoTileProps {
   isSpeaking?: boolean;
   score?: number;
   isSpotlighted?: boolean;
+  compact?: boolean;
 }
 
 const VideoTile: React.FC<VideoTileProps> = ({
@@ -25,16 +30,18 @@ const VideoTile: React.FC<VideoTileProps> = ({
   isMuted,
   isSpeaking: remoteSpeaking = false,
   score,
-  isSpotlighted
+  isSpotlighted,
+  compact = false,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [activeReactions, setActiveReactions] = React.useState<{ id: number; emoji: string }[]>([]);
+  const [activeReactions, setActiveReactions] = React.useState<{ id: number; label: string }[]>([]);
   const token = useAuthStore((state) => state.token) || '';
   const user = useAuthStore((state) => state.user);
   const meetingId = useMeetingStore((state) => state.currentMeeting?.id);
   const actualStartTimeStr = useMeetingStore((state) => state.currentMeeting?.actualStartTime);
-
   const consentGiven = useMeetingStore((state) => state.consentGiven);
+  const reduced = useThemeStore((s) => s.isMotionReduced());
+
   const focusPrefEnabled = user?.aiPreferences?.focusDetection ?? true;
   const emotionOptIn = (() => {
     try { return localStorage.getItem('nexus_emotion_opt_in') === 'true'; } catch { return false; }
@@ -46,7 +53,7 @@ const VideoTile: React.FC<VideoTileProps> = ({
     } catch { return 'cover'; }
   })();
 
-  const aiEnabled = !!isLocal && consentGiven && focusPrefEnabled;
+  const aiEnabled = Boolean(isLocal && consentGiven && focusPrefEnabled);
 
   const aiStats = useMeetingAI({
     stream: stream || null,
@@ -55,10 +62,9 @@ const VideoTile: React.FC<VideoTileProps> = ({
     actualStartTime: actualStartTimeStr ? new Date(actualStartTimeStr) : null,
     meetingId,
     token,
-    userId
+    userId,
   });
 
-  // Publish local AI snapshot to store so TelemetryTracker streams authentic scores
   useEffect(() => {
     if (!isLocal) return;
     useMeetingStore.getState().setLocalTelemetry({
@@ -69,8 +75,10 @@ const VideoTile: React.FC<VideoTileProps> = ({
       volume: aiStats.volume,
       updatedAt: Date.now(),
     });
-    useMeetingStore.getState().updateScores({ [userId]: aiStats.focusScore });
-  }, [isLocal, userId, aiStats.focusScore, aiStats.engagementScore, aiStats.isSpeaking, aiStats.isLookingAway, aiStats.volume]);
+    if (aiEnabled) {
+      useMeetingStore.getState().updateScores({ [userId]: aiStats.focusScore });
+    }
+  }, [isLocal, aiEnabled, userId, aiStats.focusScore, aiStats.engagementScore, aiStats.isSpeaking, aiStats.isLookingAway, aiStats.volume]);
 
   useEffect(() => {
     if (videoRef.current && stream && videoRef.current.srcObject !== stream) {
@@ -85,10 +93,10 @@ const VideoTile: React.FC<VideoTileProps> = ({
     const handleReaction = (data: { userId?: string; username?: string; emoji: string }) => {
       if (data.userId === userId || data.username === userId) {
         const id = Date.now() + Math.random();
-        setActiveReactions(prev => [...prev, { id, emoji: data.emoji }]);
+        setActiveReactions((prev) => [...prev, { id, label: data.emoji }]);
         setTimeout(() => {
-          setActiveReactions(prev => prev.filter(r => r.id !== id));
-        }, 3000);
+          setActiveReactions((prev) => prev.filter((r) => r.id !== id));
+        }, 2600);
       }
     };
 
@@ -98,111 +106,118 @@ const VideoTile: React.FC<VideoTileProps> = ({
     };
   }, [userId]);
 
-  const displayScore = isLocal ? aiStats.engagementScore : score;
+  const speakingNow = isLocal ? aiStats.isSpeaking : remoteSpeaking;
+  const band = getAttentionBand(isLocal ? (aiEnabled ? aiStats.focusScore : undefined) : score);
 
-  const getBorderTreatment = () => {
-    if (isSpotlighted) return 'border-2 border-nexus-warning shadow-matte-lg';
-    const speakingNow = isLocal ? aiStats.isSpeaking : remoteSpeaking;
-    if (speakingNow) {
-      return 'border-2 border-transparent presence-ring';
-    }
-    return 'border-2 border-[rgba(255,255,255,0.04)]';
-  };
+  const borderClass = isSpotlighted
+    ? 'spotlight-speaker-border'
+    : speakingNow
+      ? 'live-speaker-border'
+      : 'border border-[var(--border-hairline)]';
+
+  const bandMarkerColor =
+    band.tone === 'success'
+      ? 'var(--status-success)'
+      : band.tone === 'warning'
+        ? 'var(--status-warning)'
+        : band.tone === 'danger'
+          ? 'var(--status-danger)'
+          : 'var(--ink-muted)';
 
   return (
     <motion.div
-      layout
-      initial={{ opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className={`relative rounded-card overflow-hidden bg-black ${getBorderTreatment()} aspect-video flex items-center justify-center group`}
+      layout={!reduced}
+      layoutId={!reduced && isLocal && !compact ? 'lobby-local-preview' : undefined}
+      transition={MOTION_SPRINGS.snappy}
+      className={`relative rounded-md overflow-hidden bg-[var(--surface-1)] ${borderClass} aspect-video w-full h-full flex items-center justify-center group`}
     >
-      {stream && stream.getVideoTracks().some(t => t.enabled) ? (
+      {stream && stream.getVideoTracks().some((t) => t.enabled) ? (
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted={isLocal}
-          className={`w-full h-full ${gridFit === 'contain' ? 'object-contain' : 'object-cover'} ${isLocal ? 'scale-x-[-1]' : ''} ${aiStats.isLookingAway ? 'grayscale opacity-70' : ''} transition-all duration-500`}
+          className={`w-full h-full ${gridFit === 'contain' ? 'object-contain' : 'object-cover'} ${isLocal ? 'scale-x-[-1]' : ''} ${aiEnabled && aiStats.isLookingAway ? 'grayscale opacity-75' : ''} transition-opacity duration-[240ms]`}
         />
       ) : (
-        <div className="w-20 h-20 rounded-full bg-nexus-surface border border-nexus-border flex items-center justify-center text-3xl font-medium font-display text-nexus-muted">
+        <div
+          className={`${compact ? 'w-10 h-10 text-[16px]' : 'w-16 h-16 text-[24px]'} rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] flex items-center justify-center font-semibold text-[var(--ink-muted)]`}
+        >
           {name.charAt(0).toUpperCase()}
         </div>
       )}
 
-      {/* Local AI overlay (only visible for local user when enabled) */}
-      {isLocal && aiEnabled && (
-        <div className="absolute top-3 right-3 flex flex-col gap-2 z-10">
-          <div className="px-2.5 py-1.5 rounded-lg video-label text-[10px] font-medium flex items-center gap-1.5 border border-transparent opacity-0 group-hover:opacity-100 transition-opacity text-white">
-            <Brain className="w-3 h-3 text-nexus-primary" />
-            <span>Focus: {aiStats.focusScore}%</span>
+      {/* Local expression opt-in label (no emoji) */}
+      {!compact && isLocal && aiEnabled && emotionOptIn && (
+        <div className="absolute top-2.5 right-2.5 z-10 pointer-events-none">
+          <div className="video-label text-[11px] font-mono capitalize">
+            Expression · {aiStats.emotion}
           </div>
-          {emotionOptIn && (
-            <div className="px-2.5 py-1.5 rounded-lg video-label text-[10px] font-medium flex items-center gap-1.5 border border-transparent opacity-0 group-hover:opacity-100 transition-opacity text-white capitalize">
-              {aiStats.emotion === 'happy' ? '😊' : aiStats.emotion === 'neutral' ? '😐' : '🤔'}
-              <span>{aiStats.emotion}</span>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Look Away Warning */}
+      {/* Look Away notice (no rubbery bounce) */}
       <AnimatePresence>
-        {isLocal && aiStats.isLookingAway && (
-          <motion.div 
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-nexus-danger video-label px-4 py-2 rounded-card text-white text-sm font-semibold flex items-center gap-2 shadow-matte-lg z-20"
+        {!compact && aiEnabled && aiStats.isLookingAway && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0, transition: { duration: MOTION_DURATIONS.fast, ease: MOTION_EASINGS.decel } }}
+            exit={{ opacity: 0, transition: { duration: MOTION_DURATIONS.exitFast, ease: MOTION_EASINGS.accel } }}
+            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[var(--surface-overlay)] border border-[var(--status-danger)] px-3.5 py-2 rounded-sm text-[var(--ink-primary)] text-[13px] font-medium flex items-center gap-2 z-20"
           >
-            <AlertCircle className="w-4 h-4" />
-            Focus Lost
+            <AlertCircle className="w-4 h-4 text-[var(--status-danger)]" aria-hidden="true" />
+            <span>Looking away (estimate)</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Voice Activity indicator */}
-      {isLocal && aiStats.isSpeaking && (
-        <div className="absolute top-3 left-3 px-2 py-1.5 rounded-lg bg-nexus-primary text-white text-xs font-bold flex items-center gap-1.5 animate-pulse-soft z-10">
-          <Volume2 className="w-3.5 h-3.5" />
+      {/* Active speech marker */}
+      {!compact && speakingNow && (
+        <div className="absolute top-2.5 left-2.5 px-2 py-1 rounded-sm bg-[var(--surface-overlay)] border border-[var(--accent-live)] text-[var(--ink-primary)] text-[11px] font-mono flex items-center gap-1.5 z-10">
+          <Volume2 className="w-3.5 h-3.5 text-[var(--accent-live)]" aria-hidden="true" />
+          <span>Speaking</span>
         </div>
       )}
 
-      {/* Overlay details */}
-      <div className="absolute bottom-3 left-3 right-3 flex justify-between items-center z-10">
-        <div className="video-label text-xs font-medium flex items-center gap-2 text-white">
-          <span>{name} {isLocal && '(You)'}</span>
-          {(isMuted || (isLocal && !aiStats.isSpeaking)) && (
-            <MicOff className="w-3.5 h-3.5 text-nexus-danger" />
+      {/* Bottom identity + coarse attention band */}
+      <div className="absolute bottom-2.5 left-2.5 right-2.5 flex justify-between items-center gap-2 z-10 pointer-events-none">
+        <div className="video-label text-[12px] font-medium flex items-center gap-1.5 max-w-[65%] truncate">
+          <span className="truncate">
+            {name} {isLocal ? '(You)' : ''}
+          </span>
+          {isMuted && (
+            <IconMicOff className="w-3.5 h-3.5 text-[var(--status-danger)] shrink-0" />
           )}
         </div>
-        
-        {displayScore !== undefined && (
-          <div className="video-label text-xs font-mono font-medium flex items-center gap-1.5 text-white">
-            <span className="text-[9px] text-white/50 uppercase tracking-wider">ENG</span>
-            {displayScore}%
+
+        {!compact && (score !== undefined || aiEnabled) && (
+          <div className="video-label text-[11px] font-mono flex items-center gap-1.5 shrink-0">
+            <span
+              className="w-1.5 h-1.5 rounded-xs shrink-0"
+              style={{ backgroundColor: bandMarkerColor }}
+              aria-hidden="true"
+            />
+            <span>{band.shortLabel}</span>
           </div>
         )}
       </div>
 
-      {/* Floating Reactions */}
+      {/* Text/Symbol Reactions (zero emojis) */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-30">
         <AnimatePresence>
-          {activeReactions.map(reaction => (
+          {activeReactions.map((reaction) => (
             <motion.div
               key={reaction.id}
-              initial={{ opacity: 0, y: 50, scale: 0.5, x: '-50%' }}
-              animate={{ opacity: 1, y: -100, scale: 2, x: '-50%' }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 1.5, ease: 'easeOut' }}
-              className="absolute bottom-1/4 left-1/2 text-4xl"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: -36, transition: { duration: MOTION_DURATIONS.base, ease: MOTION_EASINGS.decel } }}
+              exit={{ opacity: 0, transition: { duration: MOTION_DURATIONS.exitBase } }}
+              className="absolute bottom-12 left-1/2 -translate-x-1/2 px-3 py-1 rounded-sm bg-[var(--surface-overlay)] border border-[var(--accent-live)] text-[12px] font-mono font-medium text-[var(--ink-primary)]"
             >
-              {reaction.emoji}
+              {reaction.label}
             </motion.div>
           ))}
         </AnimatePresence>
       </div>
-
     </motion.div>
   );
 };

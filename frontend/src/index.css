@@ -1,127 +1,84 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap');
+@import './styles/tokens.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  body {
-    @apply bg-nexus-bg text-nexus-text font-sans antialiased overflow-x-hidden;
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
   }
 
-  /* Custom Scrollbar — thin, minimal */
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.58;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Custom focus-visible ring across keyboard paths */
+  :focus-visible {
+    outline: 2px solid var(--accent-live);
+    outline-offset: 2px;
+  }
+
   ::-webkit-scrollbar {
-    width: 5px;
-    height: 5px;
+    width: 6px;
+    height: 6px;
   }
   ::-webkit-scrollbar-track {
-    @apply bg-transparent;
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    @apply bg-white/10 rounded-full hover:bg-white/15 transition-colors;
+    background-color: var(--border-control);
+    border-radius: var(--radius-xs);
   }
 }
 
 @layer components {
-  /* ═══ Surface Panel (replaces glass-panel) ═══ */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Solid calibrated panel (replaces legacy glass-panel without backdrop blur) */
   .surface-panel {
-    background-color: #16181D;
-    border: 1px solid rgba(255, 255, 255, 0.04);
-    transition: border-color 200ms ease;
+    background-color: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius-md);
   }
 
-  .surface-panel:hover {
-    border-color: rgba(255, 255, 255, 0.08);
-  }
-
-  /* ═══ Glass Panel (legacy compat — now solid) ═══ */
   .glass-panel {
-    background-color: #16181D;
-    border: 1px solid rgba(255, 255, 255, 0.04);
-    transition: border-color 200ms ease;
+    background-color: var(--surface-1);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-sm);
   }
 
-  .glass-panel:hover {
-    border-color: rgba(255, 255, 255, 0.08);
-  }
-
-  /* ═══ Matte Overlay (in-call floating elements — NO blur) ═══ */
+  /* Matte opaque overlay for in-call WebRTC controls — zero backdrop-filter */
   .matte-overlay {
-    background-color: rgba(22, 24, 29, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    /* NO backdrop-filter — WebRTC safe */
+    background-color: var(--surface-overlay);
+    border: 1px solid var(--border-control);
+    box-shadow: var(--shadow-lg);
   }
 
-  /* ═══ Signal Gradient Text ═══ */
-  .text-gradient-primary {
-    background: linear-gradient(135deg, #5B57FF 0%, #00D4FF 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  .text-gradient-accent {
-    background: linear-gradient(135deg, #5B57FF 0%, #00D4FF 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  /* ═══ Signal Gradient Button ═══ */
-  .btn-signal {
-    background: linear-gradient(135deg, #5B57FF 0%, #00D4FF 100%);
-    color: white;
-    border: none;
-    transition: opacity 200ms ease, transform 100ms ease;
-  }
-
-  .btn-signal:hover {
-    opacity: 0.9;
-  }
-
-  .btn-signal:active {
-    transform: scale(0.98);
-  }
-
-  /* ═══ Presence Ring — Active Speaker ═══ */
-  .presence-ring {
-    position: relative;
-    border: 2px solid transparent;
-    background-origin: border-box;
-    background-clip: padding-box, border-box;
-    background-image:
-      linear-gradient(#0A0B0E, #0A0B0E),
-      linear-gradient(135deg, #5B57FF, #00D4FF);
-    animation: ringBreathe 3s ease-in-out infinite;
-  }
-
-  /* ═══ Video Label (solid overlay, no blur) ═══ */
   .video-label {
-    background-color: rgba(10, 11, 14, 0.7);
+    background-color: var(--surface-overlay);
+    color: var(--ink-primary);
+    border: 1px solid var(--border-hairline);
     padding: 4px 8px;
-    border-radius: 6px;
-    /* NO backdrop-filter */
+    border-radius: var(--radius-sm);
   }
-}
 
-/* ═══ Background Vignette (static, no animation) ═══ */
-.bg-vignette {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: -1;
-  background:
-    radial-gradient(ellipse at 20% 20%, rgba(91, 87, 255, 0.04) 0%, transparent 60%),
-    radial-gradient(ellipse at 80% 80%, rgba(0, 212, 255, 0.03) 0%, transparent 60%),
-    #0A0B0E;
-  pointer-events: none;
-}
+  .live-speaker-border {
+    border: 2px solid var(--accent-live);
+  }
 
-/* ═══ Presence Ring Keyframes ═══ */
-@keyframes ringBreathe {
-  0%, 100% { opacity: 1; filter: brightness(1); }
-  50% { opacity: 0.75; filter: brightness(1.2); }
+  .spotlight-speaker-border {
+    border: 2px solid var(--status-warning);
+  }
 }

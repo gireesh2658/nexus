@@ -1,0 +1,161 @@
+/*
+ * Nexus Design System — Single Source of Truth (OKLCH)
+ * Material Metaphor: Machined Anodized Aluminum & Smoked Quartz
+ * Neutral Ramp Hue: 225deg (cool slate-graphite), chroma 0.004 - 0.012
+ * Every OKLCH value verified sRGB in-gamut + WCAG 2.2 AA + APCA Lc >= 75 (<18px text).
+ */
+
+:root {
+  /* 11-Step Slate-Graphite Neutral Ramp (OKLCH + computed sRGB hex reference) */
+  --neutral-50:  oklch(0.984 0.004 225); /* #F7FAFC */
+  --neutral-100: oklch(0.958 0.005 225); /* #EEF2F4 */
+  --neutral-200: oklch(0.916 0.006 225); /* #DFE4E6 */
+  --neutral-300: oklch(0.855 0.008 225); /* #CAD1D3 */
+  --neutral-400: oklch(0.765 0.010 225); /* #ACB4B7 */
+  --neutral-500: oklch(0.580 0.012 225); /* #737C80 (--border-control >= 3.33:1 on all light/dark surfaces) */
+  --neutral-600: oklch(0.435 0.012 225); /* #4A5356 */
+  --neutral-700: oklch(0.310 0.011 225); /* #2B3235 */
+  --neutral-800: oklch(0.250 0.010 225); /* #1D2325 */
+  --neutral-900: oklch(0.200 0.009 225); /* #121719 */
+  --neutral-950: oklch(0.160 0.008 225); /* #0A0E10 */
+
+  /* Typography */
+  --font-sans: 'Instrument Sans', ui-sans-serif, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-display: clamp(2.125rem, 3.2vw + 1rem, 3.5rem);
+  --text-h1: clamp(1.5rem, 1.3vw + 1rem, 2rem);
+  --text-h2: clamp(1.125rem, 0.6vw + 0.95rem, 1.375rem);
+  --text-body: 0.9375rem; /* 15px */
+  --text-ui: 0.875rem;    /* 14px */
+  --text-meta: 0.75rem;   /* 12px */
+
+  /* Spacing & Grid (4px base, 8px rhythm) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Machined Concentric Radii (outer - padding = inner; 14 - 10 = 4px, 10 - 6 = 4px) */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+
+  /* Motion Tokens */
+  --dur-instant: 90ms;
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+  --dur-slow: 400ms;
+  --dur-exit-fast: 112ms; /* 0.7 x 160ms */
+  --dur-exit-base: 168ms; /* 0.7 x 240ms */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+}
+
+/* Light Theme (Anodized Chalk & Milled Aluminum) */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --surface-canvas: var(--neutral-50);
+  --surface-1: var(--neutral-100);
+  --surface-2: var(--neutral-200);
+  --surface-3: var(--neutral-300);
+  --surface-overlay: oklch(0.958 0.005 225 / 0.96);
+  --surface-scrim: oklch(0.160 0.008 225 / 0.48);
+
+  --ink-primary: var(--neutral-950);        /* #0A0E10 — WCAG 18.50:1, APCA 102.4 on n50 */
+  --ink-muted: var(--neutral-600);          /* #4A5356 — WCAG 7.00:1, APCA 79.2 on n100 */
+  --ink-placeholder: var(--neutral-600);    /* #4A5356 — WCAG 7.00:1 on n100 */
+
+  --border-hairline: oklch(0.160 0.008 225 / 0.10);
+  --border-control: var(--neutral-500);     /* #737C80 — WCAG 3.79:1 on n100, 4.07:1 on n50 */
+  --inner-highlight: inset 0 1px 0 oklch(1 0 0 / 0.85);
+
+  --cta-bg: var(--neutral-950);
+  --cta-bg-hover: var(--neutral-700);
+  --cta-ink: var(--neutral-50);
+
+  /* Optical Cobalt accent reserved strictly for live state, active speaker, focus ring */
+  --accent-live: oklch(0.450 0.112 246);    /* #08598F — WCAG 6.57:1, APCA 77.1 on n100 */
+  --accent-live-tint: oklch(0.450 0.112 246 / 0.10);
+
+  --status-success: oklch(0.445 0.110 154); /* #056536 — WCAG 6.38:1, APCA 76.3 on n100 */
+  --status-warning: oklch(0.470 0.092 76);  /* #785310 — WCAG 6.13:1, APCA 75.5 on n100 */
+  --status-danger: oklch(0.470 0.165 22);   /* #A3212D — WCAG 6.63:1, APCA 76.3 on n100 */
+  --status-danger-ink: var(--neutral-50);
+
+  --shadow-sm:
+    0 1px 1px oklch(0.200 0.012 225 / 0.05),
+    0 3px 8px -2px oklch(0.200 0.012 225 / 0.07),
+    var(--inner-highlight);
+  --shadow-lg:
+    0 2px 4px oklch(0.200 0.012 225 / 0.04),
+    0 12px 24px -6px oklch(0.200 0.012 225 / 0.10),
+    0 24px 48px -12px oklch(0.200 0.012 225 / 0.06),
+    var(--inner-highlight);
+}
+
+/* Dark Theme (Obsidian Graphite & Brushed Titanium) */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-canvas: var(--neutral-950);     /* #0A0E10 */
+  --surface-1: var(--neutral-900);          /* #121719 */
+  --surface-2: var(--neutral-800);          /* #1D2325 */
+  --surface-3: var(--neutral-700);          /* #2B3235 */
+  --surface-overlay: oklch(0.200 0.009 225 / 0.96);
+  --surface-scrim: oklch(0.100 0.008 225 / 0.72);
+
+  --ink-primary: var(--neutral-50);         /* #F7FAFC — WCAG 18.50:1, APCA 104.0 on n950 */
+  --ink-muted: var(--neutral-300);          /* #CAD1D3 — WCAG 11.68:1, APCA 76.9 on n900 */
+  --ink-placeholder: var(--neutral-300);    /* #CAD1D3 — WCAG 10.29:1, APCA 75.5 on n800 */
+
+  --border-hairline: oklch(0.984 0.004 225 / 0.09);
+  --border-control: var(--neutral-500);     /* #737C80 — WCAG 4.24:1 on n900, 3.73:1 on n800 */
+  --inner-highlight: inset 0 1px 0 oklch(0.984 0.004 225 / 0.06);
+
+  --cta-bg: var(--neutral-50);
+  --cta-bg-hover: var(--neutral-200);
+  --cta-ink: var(--neutral-950);
+
+  /* Accent & Status in dark mode: markers/rings ONLY; small labels ALWAYS use --ink-primary */
+  --accent-live: oklch(0.720 0.128 228);    /* #30B3E3 — WCAG 7.47:1 UI marker on n900 */
+  --accent-live-tint: oklch(0.720 0.128 228 / 0.14);
+
+  --status-success: oklch(0.730 0.108 154); /* #6EBC88 — WCAG 7.93:1 marker */
+  --status-warning: oklch(0.790 0.115 86);  /* #DBB55E — WCAG 9.28:1 marker */
+  --status-danger: oklch(0.680 0.155 22);   /* #E86C6C — WCAG 5.84:1 marker */
+  --status-danger-ink: var(--neutral-950);
+
+  /* Elevation in dark expressed via surface lightness steps + specular hairline */
+  --shadow-sm: var(--inner-highlight);
+  --shadow-lg: 0 16px 40px -12px oklch(0.05 0.005 225 / 0.65), var(--inner-highlight);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 1ms;
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+    --dur-exit-fast: 1ms;
+    --dur-exit-base: 1ms;
+  }
+}
+
+:root[data-reduced-motion="true"] {
+  --dur-instant: 1ms;
+  --dur-fast: 1ms;
+  --dur-base: 1ms;
+  --dur-slow: 1ms;
+  --dur-exit-fast: 1ms;
+  --dur-exit-base: 1ms;
+}
