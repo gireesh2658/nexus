@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 
 const SocketListener = () => {
   const { localParticipant } = useLocalParticipant();
-  const { addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant } = useMeetingStore();
+  const { addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant, appendChatMessage } = useMeetingStore();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -24,7 +24,7 @@ const SocketListener = () => {
     };
 
     const handleMeetingLocked = (data?: { isLocked?: boolean }) => {
-      toast(data?.isLocked === false ? 'The host has unlocked the meeting.' : 'The host has locked the meeting.', { icon: '🔒', id: 'lock' });
+      toast(data?.isLocked === false ? 'The host has unlocked the meeting.' : 'The host has locked the meeting.', { id: 'lock' });
     };
 
     const handleUserJoined = (data: { participants?: Array<{userId: string, username: string, name: string, avatarColor: string, joinedAt: string}>, userId: string, name?: string }) => {
@@ -50,7 +50,7 @@ const SocketListener = () => {
     const handleUserLeft = (data: { userId: string, username?: string }) => {
        removeParticipant(data.userId);
        removeWaitingParticipant(data.userId);
-       toast(`${data.username || 'A user'} left the meeting.`, { icon: '👋' });
+       toast(`${data.username || 'A user'} left the meeting.`);
     };
 
     const handleForceRemove = () => {
@@ -65,7 +65,7 @@ const SocketListener = () => {
          name: data.name,
          avatarColor: data.avatarColor || '#3B82F6',
        });
-       toast(`${data.name} is waiting to join.`, { icon: '👀', duration: 5000 });
+       toast(`${data.name} is waiting to join.`, { duration: 5000 });
     };
 
     const handleWaitingList = (list: Array<{ userId: string; username: string; name: string; avatarColor?: string }>) => {
@@ -79,6 +79,11 @@ const SocketListener = () => {
        );
     };
 
+    const handleChatMessage = (msg: { id: string; senderId: string; senderName: string; text: string; timestamp: string }) => {
+      if (!msg?.id) return;
+      appendChatMessage(msg);
+    };
+
     socket.on('force-mute', handleForceMute);
     socket.on('meeting-locked-state', handleMeetingLocked);
     socket.on('user-joined', handleUserJoined);
@@ -86,6 +91,7 @@ const SocketListener = () => {
     socket.on('force-remove', handleForceRemove);
     socket.on('participant-waiting', handleParticipantWaiting);
     socket.on('waiting-list', handleWaitingList);
+    socket.on('chat-message', handleChatMessage);
 
     return () => {
       socket.off('force-mute', handleForceMute);
@@ -95,8 +101,9 @@ const SocketListener = () => {
       socket.off('force-remove', handleForceRemove);
       socket.off('participant-waiting', handleParticipantWaiting);
       socket.off('waiting-list', handleWaitingList);
+      socket.off('chat-message', handleChatMessage);
     };
-  }, [localParticipant, addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant, navigate]);
+  }, [localParticipant, addParticipant, removeParticipant, setWaitingList, addWaitingParticipant, removeWaitingParticipant, appendChatMessage, navigate]);
 
   return null;
 };

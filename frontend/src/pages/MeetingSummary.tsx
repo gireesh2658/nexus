@@ -1,10 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { meetingService } from '../services/meetingService';
-import { Brain, CheckCircle, Navigation, Users, FileText, ChevronLeft, Send, Clock, PieChart, Play, CalendarPlus, Share2 } from 'lucide-react';
+import { ChevronLeft, Send, Clock, CalendarPlus, Share2, Search, Sun, Moon } from 'lucide-react';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
 import { CreateMeetingModal } from '../components/meeting/CreateMeetingModal';
+import { EmptyState, ErrorBanner, Skeleton } from '../components/ui/States';
+import { NexusMark } from '../components/icons/NexusIcons';
+import { useThemeStore } from '../store/themeStore';
+import {
+  filterTranscriptLines,
+  formatDebriefMarkdown,
+  parseActionItems,
+  sortSpeakingShare,
+} from '../utils/summaryHelpers';
 import toast from 'react-hot-toast';
 
 interface SummaryData {
@@ -14,7 +24,7 @@ interface SummaryData {
     summaryText?: string | null;
     summary?: string;
     decisions?: string[];
-    actionItems?: { task: string; owner: string; deadline: string }[];
+    actionItems?: { task: string; owner: string; deadline: string }[] | string[];
     followUpEmail?: string | null;
     generatedAt?: string;
     status?: string;
@@ -32,12 +42,24 @@ interface SummaryData {
   meetingTitle?: string;
 }
 
+const formatDuration = (secs: number) => {
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+};
+
 const MeetingSummaryPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useThemeStore();
+  const transcriptSearchId = useId();
+
   const [data, setData] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -45,54 +67,38 @@ const MeetingSummaryPage = () => {
       try {
         const res = await api.get(`/meetings/${id}/summary`);
         setData(res.data);
-        if (res.data?.summary?.status && ['PENDING', 'PROCESSING', 'RETRYABLE'].includes(res.data.summary.status)) {
-          timer = setTimeout(fetchSummary, 2000);
+        setErrorMsg(null);
+        if (
+          res.data?.summary?.status &&
+          ['PENDING', 'PROCESSING', 'RETRYABLE'].includes(res.data.summary.status)
+        ) {
+          timer = setTimeout(fetchSummary, 2500);
         }
-      } catch (err) {
-        console.error('Failed to load summary', err);
+      } catch {
+        setErrorMsg('Failed to retrieve meeting debrief.');
       } finally {
         setLoading(false);
       }
     };
-    fetchSummary();
+    void fetchSummary();
     return () => clearTimeout(timer);
   }, [id]);
-
-  const handleViewRecording = () => {
-    toast('Cloud video recording is not enabled for this meeting. Nexus captures real-time speech and focus telemetry for AI debriefs.', {
-      icon: 'ℹ️',
-      duration: 4000
-    });
-  };
-
-  const handleReadTranscript = () => {
-    const el = document.getElementById('raw-transcript');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      toast.error('Transcript element not found');
-    }
-  };
 
   const handleShareNotes = async () => {
     if (!data?.summary) return;
     const summaryText = data.summary.summaryText || data.summary.summary || 'Summary in progress...';
-    const decisions = (data.summary.decisions || []).map(d => `• ${d}`).join('\n') || 'None recorded';
-    const actions = (data.summary.actionItems || []).map((rawItem: { task: string; owner: string; deadline: string } | string) => {
-      let item = rawItem;
-      if (typeof item === 'string') {
-        try { item = JSON.parse(item) as { task: string; owner: string; deadline: string }; } catch { return `• ${item}`; }
-      }
-      return `• [ ] ${item.task} (Owner: ${item.owner || 'Unassigned'}, Due: ${item.deadline || 'Next sync'})`;
-    }).join('\n') || 'None recorded';
-
-    const formattedNotes = `NEXUS MEETING INTELLIGENCE DEBRIEF\n${'='.repeat(40)}\n\nEXECUTIVE SUMMARY:\n${summaryText}\n\nKEY DECISIONS:\n${decisions}\n\nACTION ITEMS:\n${actions}\n\n${'='.repeat(40)}\nGenerated via Nexus Meeting Intelligence`;
-
+    const actions = parseActionItems(data.summary.actionItems || []);
+    const formatted = formatDebriefMarkdown({
+      title: data.meetingTitle,
+      summaryText,
+      decisions: data.summary.decisions || [],
+      actionItems: actions,
+    });
     try {
-      await navigator.clipboard.writeText(formattedNotes);
-      toast.success('Meeting debrief notes copied to clipboard!');
+      await navigator.clipboard.writeText(formatted);
+      toast.success('Debrief notes copied to clipboard');
     } catch {
-      toast.error('Failed to copy debrief to clipboard');
+      toast.error('Failed to copy debrief');
     }
   };
 
@@ -100,7 +106,7 @@ const MeetingSummaryPage = () => {
     if (!data?.summary?.followUpEmail) return;
     try {
       await navigator.clipboard.writeText(data.summary.followUpEmail);
-      toast.success('Follow-up email copied to clipboard!');
+      toast.success('Follow-up email copied');
     } catch {
       toast.error('Failed to copy email');
     }
@@ -112,253 +118,304 @@ const MeetingSummaryPage = () => {
     scheduledAt: string;
     scheduledDurationMins: number;
     description?: string;
+    waitingRoomEnabled?: boolean;
   }) => {
     await meetingService.createMeeting(formData);
-    toast.success('Follow-up meeting scheduled successfully!');
+    toast.success('Follow-up meeting scheduled');
     setIsFollowUpModalOpen(false);
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-nexus-bg flex flex-col items-center justify-center">
-        <Brain className="w-12 h-12 text-nexus-primary animate-pulse-soft mb-6" />
-        <h2 className="text-xl font-semibold font-display">Generating AI Debrief...</h2>
-        <p className="text-nexus-muted text-sm mt-2">Processing transcripts with Gemini AI and extracting intelligence</p>
-      </div>
-    );
-  }
-
-  if (!data || !data.summary) {
-    return (
-      <div className="min-h-screen bg-nexus-bg flex flex-col items-center justify-center">
-        <div className="p-8 bg-nexus-surface rounded-panel border border-nexus-border text-center max-w-md">
-          <FileText className="w-10 h-10 text-nexus-muted mx-auto mb-4 opacity-50" />
-          <h2 className="text-lg font-semibold font-display mb-2">No Debrief Found</h2>
-          <p className="text-nexus-muted text-sm mb-6">The meeting has not ended yet, or no spoken audio was detected.</p>
-          <Button onClick={() => navigate('/dashboard')}>Return to Dashboard</Button>
+      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6">
+        <div className="max-w-5xl mx-auto flex flex-col gap-6 pt-8">
+          <Skeleton className="h-12 w-2/3" />
+          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-44 w-full" />
         </div>
       </div>
     );
   }
 
-  const formatDuration = (secs: number) => {
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    if (h > 0) return `${h}h ${m}m`;
-    return `${m}m`;
-  };
-
-  return (
-    <div className="min-h-screen bg-nexus-bg text-nexus-text pb-20">
-      <div className="max-w-6xl mx-auto px-6 pt-12 relative z-10">
-        <button 
-          onClick={() => navigate('/dashboard')}
-          className="flex items-center gap-1.5 text-nexus-muted hover:text-white transition-colors text-sm mb-8"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          Back to Dashboard
-        </button>
-
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-10">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-card btn-signal flex items-center justify-center">
-              <Brain className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-semibold font-display tracking-tight mb-0.5">Meeting Intelligence</h1>
-              <p className="text-nexus-muted text-sm flex items-center gap-2">
-                {data.summary.modelUsed ? `Generated via ${data.summary.modelUsed}` : 'Generated via Google Gemini'}
-                <span className="text-[10px] bg-nexus-surface px-2 py-0.5 rounded-pill border border-nexus-border text-nexus-cyan font-mono">
-                  {data.summary.modelUsed || 'AI-Debrief'}
-                </span>
-              </p>
-            </div>
-          </div>
-          
-          {data.actualDurationSecs !== undefined && (
-             <div className="bg-nexus-surface px-5 py-3 rounded-card flex items-center gap-3 border border-nexus-border">
-               <Clock className="w-4 h-4 text-nexus-primary" />
-               <div>
-                  <div className="text-[10px] text-nexus-muted uppercase tracking-wider font-medium">Duration</div>
-                  <div className="font-mono font-semibold text-base">{formatDuration(data.actualDurationSecs)}</div>
-               </div>
-             </div>
+  if (errorMsg || !data || !data.summary) {
+    return (
+      <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6 flex items-center justify-center">
+        <div className="max-w-lg w-full flex flex-col gap-4">
+          {errorMsg ? (
+            <ErrorBanner title="Debrief unavailable" message={errorMsg} onRetry={() => navigate(0)} />
+          ) : (
+            <EmptyState
+              title="No debrief generated yet"
+              description="This session has not ended cleanly or no spoken speech was captured."
+              actionLabel="Return to dashboard"
+              onAction={() => navigate('/dashboard')}
+            />
           )}
         </div>
+      </div>
+    );
+  }
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Main Content Area */}
-          <div className="lg:col-span-2 space-y-6">
-            {/* Executive Summary */}
-            <div className="bg-nexus-surface border border-nexus-border rounded-panel p-6">
-              {/* Gradient accent line */}
-              <div className="h-0.5 w-full bg-nexus-signal rounded-full mb-5" />
-              <h2 className="text-lg font-semibold font-display mb-4 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-nexus-primary" />
-                Executive Summary
-              </h2>
-              <p className="text-nexus-text/85 leading-relaxed text-body">
-                {data.summary.status === 'FAILED'
-                  ? 'Summary generation failed after bounded retries. Please check the raw transcript below.'
-                  : (data.summary.summaryText || data.summary.summary || 'Summary generation in progress...')}
-              </p>
-            </div>
+  const actions = parseActionItems(data.summary.actionItems || []);
+  const sortedSpeaking = sortSpeakingShare(data.speakingPercentages || []);
+  const filteredTranscript = filterTranscriptLines(data.transcript || [], transcriptQuery);
+  const status = data.summary.status || 'COMPLETED';
+  const summaryText =
+    status === 'FAILED'
+      ? 'Summary synthesis did not complete within retry bounds. Review the persisted transcript below.'
+      : data.summary.summaryText || data.summary.summary || 'Generating structured summary from persisted transcript...';
 
-            {/* Key Decisions */}
-            <div className="bg-nexus-surface border border-nexus-border rounded-panel p-6">
-              <h2 className="text-lg font-semibold font-display mb-4 flex items-center gap-2">
-                <Navigation className="w-4 h-4 text-nexus-success" />
-                Key Decisions
-              </h2>
-              {(data.summary.decisions || []).length === 0 ? (
-                <p className="text-nexus-muted text-sm italic">No key decisions recorded.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {(data.summary.decisions || []).map((decision, i) => (
-                    <li key={i} className="flex items-start gap-2.5">
-                      <CheckCircle className="w-4 h-4 text-nexus-success shrink-0 mt-0.5" />
-                      <span className="text-nexus-text/85 text-sm">{decision}</span>
-                    </li>
-                  ))}
-                </ul>
+  return (
+    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] pb-16">
+      {/* Header Bar */}
+      <header className="border-b border-[var(--border-hairline)] bg-[var(--surface-1)]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="min-h-[44px] px-2 -ml-2 rounded-sm inline-flex items-center gap-1.5 text-[14px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back to overview</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <NexusMark className="w-5 h-5 hidden sm:block" />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="min-w-[44px] min-h-[44px] rounded-sm border border-[var(--border-control)] bg-[var(--surface-2)] inline-flex items-center justify-center cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 flex flex-col gap-8">
+        {/* Title Row */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--border-hairline)]">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <Badge tone={status === 'FAILED' ? 'danger' : status === 'COMPLETED' ? 'success' : 'live'}>
+                {status}
+              </Badge>
+              <Badge tone="neutral">{data.summary.modelUsed || 'Google Gemini'}</Badge>
+              {data.actualDurationSecs !== undefined && (
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  {formatDuration(data.actualDurationSecs)}
+                </span>
               )}
             </div>
+            <h1 className="text-[clamp(1.5rem,1.3vw+1rem,2.125rem)] font-semibold tracking-[-0.025em]">
+              {data.meetingTitle || 'Meeting Intelligence Debrief'}
+            </h1>
+          </div>
 
-            {/* Action Items */}
-            <div className="bg-nexus-surface border border-nexus-border rounded-panel p-6">
-              <h2 className="text-lg font-semibold font-display mb-4 flex items-center gap-2">
-                <Users className="w-4 h-4 text-nexus-cyan" />
-                Action Items
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button variant="secondary" onClick={() => void handleShareNotes()}>
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+              <span>Copy notes</span>
+            </Button>
+            <Button variant="primary" onClick={() => setIsFollowUpModalOpen(true)}>
+              <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+              <span>Schedule follow-up</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* 8 : 4 Editorial Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left 8 Cols: Synthesis, Decisions, Action Items */}
+          <div className="lg:col-span-8 flex flex-col gap-6">
+            <section
+              aria-labelledby="summary-exec-heading"
+              className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)]"
+            >
+              <h2
+                id="summary-exec-heading"
+                className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] mb-3"
+              >
+                Executive summary
               </h2>
-              {(() => {
-                type ActionItem = { task: string; owner: string; deadline: string };
-                const items: ActionItem[] = (data.summary.actionItems || []).map((rawItem: ActionItem | string) => {
-                  if (typeof rawItem === 'string') {
-                    try { return JSON.parse(rawItem) as ActionItem; } catch { return { task: rawItem, owner: 'Unassigned', deadline: 'Next sync' }; }
-                  }
-                  return rawItem;
-                });
-                if (items.length === 0) {
-                  return <p className="text-nexus-muted text-sm italic">No action items detected.</p>;
-                }
-                return (
-                  <div className="space-y-3">
-                    {items.map((item, i) => (
-                      <div key={i} className="flex items-center justify-between p-3 bg-nexus-bg rounded-card border border-nexus-border">
-                        <div className="flex items-center gap-3">
-                          <div className="w-7 h-7 rounded-full bg-nexus-primary/15 text-nexus-primary flex items-center justify-center font-medium text-xs">
-                            {item.owner ? item.owner.charAt(0).toUpperCase() : '?'}
-                          </div>
-                          <div>
-                            <p className="font-medium text-sm text-nexus-text/90">{item.task}</p>
-                            <p className="text-xs text-nexus-muted">Assigned to: {item.owner}</p>
-                          </div>
-                        </div>
-                        <div className="px-2.5 py-1 bg-nexus-surface rounded-pill text-xs text-nexus-muted border border-nexus-border">
-                          {item.deadline}
-                        </div>
+              <p className="text-[15px] leading-[1.65] text-[var(--ink-primary)] max-w-[65ch]">
+                {summaryText}
+              </p>
+            </section>
+
+            <section
+              aria-labelledby="summary-decisions-heading"
+              className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)]"
+            >
+              <h2
+                id="summary-decisions-heading"
+                className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] mb-4"
+              >
+                Key decisions ({(data.summary.decisions || []).length})
+              </h2>
+              {(data.summary.decisions || []).length === 0 ? (
+                <p className="text-[14px] text-[var(--ink-muted)]">No decisions extracted from this transcript.</p>
+              ) : (
+                <ol className="flex flex-col divide-y divide-[var(--border-hairline)]">
+                  {(data.summary.decisions || []).map((decision, i) => (
+                    <li key={i} className="py-3 first:pt-0 last:pb-0 flex items-baseline gap-3">
+                      <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums shrink-0">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <span className="text-[14px] text-[var(--ink-primary)] leading-relaxed">{decision}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+
+            <section
+              aria-labelledby="summary-actions-heading"
+              className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)]"
+            >
+              <h2
+                id="summary-actions-heading"
+                className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] mb-4"
+              >
+                Action items ({actions.length})
+              </h2>
+              {actions.length === 0 ? (
+                <p className="text-[14px] text-[var(--ink-muted)]">No concrete action items extracted.</p>
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)] border border-[var(--border-hairline)] rounded-sm bg-[var(--surface-2)]">
+                  {actions.map((item, i) => (
+                    <div key={i} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[14px] font-medium text-[var(--ink-primary)]">{item.task}</div>
+                        <div className="text-[12px] text-[var(--ink-muted)] mt-0.5">Owner: {item.owner}</div>
                       </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </div>
+                      <Badge tone="neutral">{item.deadline}</Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
-            {/* Quick Links */}
-            <div className="flex items-center gap-4">
-              <button
-                onClick={handleViewRecording}
-                className="flex items-center gap-2 text-sm font-medium text-gradient-primary hover:opacity-80 transition-opacity"
+            {sortedSpeaking.length > 0 && (
+              <section
+                aria-labelledby="summary-speaking-heading"
+                className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)]"
               >
-                <Play className="w-4 h-4 text-nexus-primary" /> View recording
-              </button>
-              <button
-                onClick={handleReadTranscript}
-                className="flex items-center gap-2 text-sm font-medium text-gradient-primary hover:opacity-80 transition-opacity"
-              >
-                <FileText className="w-4 h-4 text-nexus-primary" /> Read transcript
-              </button>
-            </div>
-
-            {/* Quick Actions */}
-            <div className="flex items-center gap-3">
-              <Button onClick={() => setIsFollowUpModalOpen(true)}>
-                <CalendarPlus className="w-4 h-4" />
-                Schedule follow-up
-              </Button>
-              <Button variant="secondary" onClick={handleShareNotes}>
-                <Share2 className="w-4 h-4" />
-                Share notes
-              </Button>
-            </div>
-            
-            {/* Speaking Ratio Breakdown */}
-            {data.speakingPercentages && data.speakingPercentages.length > 0 && (
-               <div className="bg-nexus-surface border border-nexus-border rounded-panel p-6">
-                 <h2 className="text-lg font-semibold font-display mb-4 flex items-center gap-2">
-                   <PieChart className="w-4 h-4 text-nexus-warning" />
-                   Speaking Participation
-                 </h2>
-                 <div className="space-y-3">
-                    {data.speakingPercentages.sort((a,b) => b.percentage - a.percentage).map((stat, i) => (
-                       <div key={i}>
-                          <div className="flex justify-between text-xs mb-1">
-                             <span className="font-medium">{stat.name}</span>
-                             <span className="font-mono text-nexus-muted">{stat.percentage}%</span>
-                          </div>
-                          <div className="w-full bg-nexus-bg rounded-full h-1.5">
-                             <div className="bg-nexus-signal h-1.5 rounded-full transition-all" style={{ width: `${stat.percentage}%` }} />
-                          </div>
-                       </div>
-                    ))}
-                 </div>
-               </div>
+                <h2
+                  id="summary-speaking-heading"
+                  className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] mb-4"
+                >
+                  Speaking balance (word share estimate)
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {sortedSpeaking.map((stat, i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <span className="w-32 text-[13px] font-medium text-[var(--ink-primary)] truncate">
+                        {stat.name}
+                      </span>
+                      <div className="flex-1 h-2 rounded-xs bg-[var(--surface-2)] border border-[var(--border-hairline)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--ink-primary)]"
+                          style={{ width: `${stat.percentage}%` }}
+                        />
+                      </div>
+                      <span className="w-12 text-right text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                        {stat.percentage}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
 
-          {/* Sidebar */}
-          <div className="space-y-6">
-            {/* Follow-up Email Draft */}
-            <div className="bg-nexus-surface border border-nexus-border rounded-panel p-5">
-              <h2 className="text-sm font-semibold font-display mb-3 flex items-center gap-2">
-                <Send className="w-4 h-4 text-nexus-cyan" />
-                Draft Follow-up Email
-              </h2>
-              <div className="bg-nexus-bg rounded-card p-3 font-mono text-xs text-nexus-text/75 whitespace-pre-wrap leading-relaxed border border-nexus-border max-h-64 overflow-y-auto">
-                {data.summary.followUpEmail || 'No follow-up email draft generated yet.'}
-              </div>
-              <button 
-                onClick={handleCopyEmail}
-                className="w-full mt-3 py-2 bg-white/5 hover:bg-white/10 transition-colors rounded-card font-medium text-xs border border-nexus-border"
-              >
-                Copy Draft
-              </button>
-            </div>
-
-            {/* Raw Transcript Segment */}
-            <div id="raw-transcript" className="bg-nexus-surface border border-nexus-border rounded-panel p-5 h-[500px] flex flex-col">
-              <h2 className="text-sm font-semibold font-display mb-3 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-nexus-muted" />
-                Raw Transcript
-              </h2>
-              <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                {data.transcript.map((line, i) => (
-                  <div key={i} className="bg-nexus-bg p-2.5 rounded-card border border-nexus-border">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-[10px] text-nexus-primary font-medium">{line.userName}</p>
-                      <p className="text-[10px] text-nexus-muted font-mono">{line.formattedTime}</p>
-                    </div>
-                    <p className="text-xs text-nexus-text/80">{line.text}</p>
-                  </div>
-                ))}
-                {data.transcript.length === 0 && (
-                  <p className="text-nexus-muted text-xs italic">No transcript recorded.</p>
+          {/* Right 4 Cols: Email Draft + Searchable Transcript */}
+          <aside className="lg:col-span-4 flex flex-col gap-6">
+            <section
+              aria-labelledby="summary-email-heading"
+              className="p-5 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between">
+                <h2
+                  id="summary-email-heading"
+                  className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)] flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  Follow-up draft
+                </h2>
+                {data.summary.followUpEmail && (
+                  <Button variant="secondary" onClick={() => void handleCopyEmail()}>
+                    Copy draft
+                  </Button>
                 )}
               </div>
-            </div>
-          </div>
+              <pre className="p-3 rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] font-mono text-[12px] text-[var(--ink-primary)] whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
+                {data.summary.followUpEmail || 'No follow-up draft generated.'}
+              </pre>
+            </section>
+
+            <section
+              id="raw-transcript"
+              aria-labelledby="summary-transcript-heading"
+              className="p-5 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-3 h-[480px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  id="summary-transcript-heading"
+                  className="text-[12px] font-mono uppercase tracking-[0.06em] text-[var(--ink-muted)]"
+                >
+                  Transcript ({filteredTranscript.length})
+                </h2>
+              </div>
+
+              <div className="relative">
+                <label htmlFor={transcriptSearchId} className="sr-only">
+                  Filter transcript
+                </label>
+                <Search
+                  className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  id={transcriptSearchId}
+                  type="search"
+                  placeholder="Filter speaker or keyword..."
+                  value={transcriptQuery}
+                  onChange={(e) => setTranscriptQuery(e.target.value)}
+                  className="w-full min-h-[40px] bg-[var(--surface-2)] border border-[var(--border-control)] rounded-sm pl-9 pr-3 text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-placeholder)]"
+                />
+              </div>
+
+              <div className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1">
+                {filteredTranscript.length === 0 ? (
+                  <p className="text-[13px] text-[var(--ink-muted)] py-6 text-center">
+                    {transcriptQuery ? 'No lines match filter.' : 'No spoken transcript recorded.'}
+                  </p>
+                ) : (
+                  filteredTranscript.map((line, i) => (
+                    <div
+                      key={i}
+                      className="p-2.5 rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)]"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-[12px] font-medium text-[var(--ink-primary)]">
+                          {line.userName}
+                        </span>
+                        <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums">
+                          {line.formattedTime}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-[var(--ink-muted)] leading-snug">{line.text}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          </aside>
         </div>
-      </div>
+      </main>
 
       <CreateMeetingModal
         isOpen={isFollowUpModalOpen}

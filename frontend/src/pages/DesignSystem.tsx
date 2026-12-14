@@ -99,7 +99,7 @@ const DesignSystem: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6 sm:p-10">
+    <main className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] p-6 sm:p-10">
       <div className="max-w-[1200px] mx-auto flex flex-col gap-12">
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[var(--border-hairline)]">
@@ -345,7 +345,7 @@ const DesignSystem: React.FC = () => {
         </p>
         <Button onClick={() => setModalOpen(false)}>Close and restore focus</Button>
       </Modal>
-    </div>
+    </main>
   );
 };
 

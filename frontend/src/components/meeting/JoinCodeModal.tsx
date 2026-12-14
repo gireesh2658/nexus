@@ -29,7 +29,7 @@ export const JoinCodeModal: React.FC<JoinCodeModalProps> = ({ isOpen, onClose })
     const trimmedCode = code.trim();
 
     if (!trimmedCode) {
-      setError('Please enter a room code');
+      setError('Enter a room code');
       return;
     }
 
@@ -46,29 +46,22 @@ export const JoinCodeModal: React.FC<JoinCodeModalProps> = ({ isOpen, onClose })
       const meeting = res.meeting;
 
       if (!meeting) {
-        setError('Meeting not found. Please verify the code.');
+        setError('Meeting not found. Verify the room code.');
         return;
       }
 
-      if (meeting.status === 'expired') {
-        setError('This meeting has expired and can no longer be joined.');
-        return;
-      }
-
-      if (meeting.status === 'cancelled') {
-        setError('This meeting has been cancelled.');
+      if (meeting.status === 'expired' || meeting.status === 'cancelled') {
+        setError(`This meeting is ${meeting.status} and cannot be joined.`);
         return;
       }
 
       if (meeting.status === 'ended') {
-        toast('This meeting has ended. Viewing meeting summary.');
+        toast('This meeting has ended. Opening debrief summary.');
         handleClose();
         navigate(`/meeting/${meeting.id}/summary`);
         return;
       }
 
-      // Meeting is valid, active, waiting, or scheduled
-      toast.success('Entering meeting lobby...');
       handleClose();
       navigate(`/lobby/${meeting.roomCode}`);
     } catch (err: unknown) {
@@ -76,46 +69,40 @@ export const JoinCodeModal: React.FC<JoinCodeModalProps> = ({ isOpen, onClose })
       const status = axiosErr.response?.status;
       const apiError = axiosErr.response?.data?.error;
 
-      if (status === 404) {
-        setError('Meeting not found. Please check the code.');
-      } else if (status === 403) {
-        setError('You are not authorized or invited to join this meeting.');
-      } else if (status === 410) {
-        setError('This meeting has expired or ended.');
-      } else {
-        setError(apiError || 'Failed to join meeting. Please try again.');
-      }
+      if (status === 404) setError('Meeting not found.');
+      else if (status === 403) setError('You are not invited to this meeting.');
+      else if (status === 410) setError('This meeting has expired or ended.');
+      else setError(apiError || 'Failed to join meeting.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Join with Code">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <p className="text-sm text-nexus-muted">
-          Enter the room code provided by the meeting host to access the lobby.
+    <Modal isOpen={isOpen} onClose={handleClose} title="Join with room code">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        <p className="text-[14px] text-[var(--ink-muted)]">
+          Enter the invite room code shared by the meeting host to open the consent &amp; hardware lobby.
         </p>
 
-        <Input 
-          label="Room Code" 
-          placeholder="e.g. sobRvY-oLsaN" 
+        <Input
+          label="Room code"
+          placeholder="e.g. ZA1nTYARw1p3"
           value={code}
           onChange={(e) => {
             setCode(e.target.value);
-            if (error) setError(undefined);
+            setError(undefined);
           }}
           error={error}
           autoFocus
-          disabled={isLoading}
         />
 
-        <div className="flex gap-3 justify-end mt-4">
-          <Button type="button" variant="ghost" onClick={handleClose} disabled={isLoading}>
+        <div className="flex justify-end gap-3 mt-2">
+          <Button type="button" variant="secondary" onClick={handleClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button type="submit" isLoading={isLoading} disabled={isLoading || !code.trim()}>
-            Join Meeting
+          <Button type="submit" isLoading={isLoading}>
+            Enter lobby
           </Button>
         </div>
       </form>

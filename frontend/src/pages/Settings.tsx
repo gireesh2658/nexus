@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { Settings as SettingsIcon, User, Shield, Bell, Palette, Brain, Check } from 'lucide-react';
+import { User, Shield, Bell, Palette, Sliders, Check } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { useThemeStore, type ReducedMotionPreference } from '../store/themeStore';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
+import { Switch } from '../components/ui/Switch';
+import { Badge } from '../components/ui/Badge';
 import toast from 'react-hot-toast';
 import api from '../services/api';
 
@@ -19,13 +21,32 @@ interface AppearancePrefs {
   vignetteEffect: boolean;
 }
 
+const AVATAR_SWATCHES = [
+  { label: 'Obsidian', hex: '#1D2325' },
+  { label: 'Steel', hex: '#2B3235' },
+  { label: 'Slate', hex: '#4A5356' },
+  { label: 'Optical Cobalt', hex: '#08598F' },
+  { label: 'Forest', hex: '#056536' },
+  { label: 'Ochre', hex: '#785310' },
+  { label: 'Crimson', hex: '#A3212D' },
+];
+
 const Settings = () => {
   const { user, updateUser } = useAuthStore();
+  const { theme, setTheme, reducedMotion, setReducedMotion, shortcutsEnabled, setShortcutsEnabled } = useThemeStore();
+
   const [name, setName] = useState(user?.name || '');
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'ai' | 'notifications' | 'appearance'>('profile');
 
-  // Local notifications settings persisted in localStorage
+  const [emotionOptIn, setEmotionOptIn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('nexus_emotion_opt_in') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() => {
     try {
       const saved = localStorage.getItem('nexus_notification_prefs');
@@ -35,31 +56,38 @@ const Settings = () => {
     }
   });
 
-  // Local appearance settings persisted in localStorage
   const [appPrefs, setAppPrefs] = useState<AppearancePrefs>(() => {
     try {
       const saved = localStorage.getItem('nexus_appearance_prefs');
-      return saved ? JSON.parse(saved) : { compactDensity: false, gridFit: 'cover', vignetteEffect: true };
+      return saved ? JSON.parse(saved) : { compactDensity: false, gridFit: 'cover', vignetteEffect: false };
     } catch {
-      return { compactDensity: false, gridFit: 'cover', vignetteEffect: true };
+      return { compactDensity: false, gridFit: 'cover', vignetteEffect: false };
     }
   });
 
   useEffect(() => {
-    localStorage.setItem('nexus_notification_prefs', JSON.stringify(notifPrefs));
+    try {
+      localStorage.setItem('nexus_notification_prefs', JSON.stringify(notifPrefs));
+    } catch {
+      // ignore
+    }
   }, [notifPrefs]);
 
   useEffect(() => {
-    localStorage.setItem('nexus_appearance_prefs', JSON.stringify(appPrefs));
+    try {
+      localStorage.setItem('nexus_appearance_prefs', JSON.stringify(appPrefs));
+    } catch {
+      // ignore
+    }
   }, [appPrefs]);
 
   const handleSaveProfile = async () => {
-    if (!name.trim()) return toast.error('Name cannot be empty');
+    if (!name.trim()) return toast.error('Display name cannot be empty');
     try {
       setIsSaving(true);
       const { data } = await api.put('/auth/profile', { name: name.trim() });
       updateUser(data.user);
-      toast.success('Profile updated!');
+      toast.success('Profile updated');
     } catch {
       toast.error('Failed to update profile');
     } finally {
@@ -68,352 +96,315 @@ const Settings = () => {
   };
 
   const tabs = [
-    { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" /> },
-    { id: 'security', label: 'Security', icon: <Shield className="w-4 h-4" /> },
-    { id: 'ai', label: 'AI Settings', icon: <Brain className="w-4 h-4" /> },
-    { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
-    { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" /> },
+    { id: 'profile' as const, label: 'Profile', icon: User },
+    { id: 'security' as const, label: 'Security', icon: Shield },
+    { id: 'ai' as const, label: 'AI & Telemetry', icon: Sliders },
+    { id: 'notifications' as const, label: 'Notifications', icon: Bell },
+    { id: 'appearance' as const, label: 'Appearance & A11y', icon: Palette },
   ];
 
-  const avatarColors = ['#6C5CE7', '#A855F7', '#00D2FF', '#3A7BD5', '#00E676', '#FFD600', '#FF5252', '#EC4899'];
-
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="w-full">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight flex items-center gap-3">
-          <SettingsIcon className="w-8 h-8 text-nexus-muted" /> Settings
+    <div className="w-full flex flex-col gap-6">
+      <header className="pb-6 border-b border-[var(--border-hairline)]">
+        <p className="text-[12px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+          Account &amp; workspace configuration
+        </p>
+        <h1 className="text-[clamp(1.5rem,1.3vw+1rem,2rem)] font-semibold tracking-[-0.025em]">
+          Settings
         </h1>
-        <p className="text-nexus-muted mt-1">Manage your account preferences and application behavior.</p>
-      </div>
+      </header>
 
       {/* Tabs */}
-      <div className="flex gap-2 mb-8 overflow-x-auto pb-2">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all whitespace-nowrap border ${
-              activeTab === tab.id
-                ? 'bg-nexus-primary/20 text-nexus-primary border-nexus-primary/30 font-semibold'
-                : 'bg-white/5 text-nexus-muted border-white/5 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
-        ))}
+      <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Settings sections">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[44px] px-4 rounded-sm text-[13px] font-medium whitespace-nowrap border inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+                  : 'bg-[var(--surface-1)] text-[var(--ink-primary)] border-[var(--border-control)] hover:bg-[var(--surface-2)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Tab Content */}
       {activeTab === 'profile' && (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 max-w-2xl">
-          <h3 className="text-xl font-bold mb-6">Profile Information</h3>
-          
-          {/* Avatar */}
-          <div className="flex items-center gap-4 mb-8">
+        <section className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] max-w-2xl flex flex-col gap-6">
+          <h2 className="text-[18px] font-semibold">Profile information</h2>
+
+          <div className="flex items-center gap-4">
             <div
-              className="w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold text-white shadow-lg"
-              style={{ backgroundColor: user?.avatarColor || '#6C5CE7' }}
+              className="w-14 h-14 rounded-sm border border-[var(--border-control)] flex items-center justify-center text-[20px] font-semibold text-[#F7FAFC] shrink-0"
+              style={{ backgroundColor: user?.avatarColor || '#08598F' }}
             >
-              {user?.name?.charAt(0).toUpperCase()}
+              {user?.name?.charAt(0).toUpperCase() || 'U'}
             </div>
-            <div>
-              <h4 className="font-semibold">{user?.name}</h4>
-              <p className="text-sm text-nexus-muted">@{user?.username} · {user?.role}</p>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-[var(--ink-primary)] truncate">{user?.name}</div>
+              <div className="text-[12px] font-mono text-[var(--ink-muted)] truncate">
+                @{user?.username} · {user?.role}
+              </div>
             </div>
           </div>
 
-          {/* Avatar Color Picker */}
-          <div className="mb-6">
-            <label className="text-sm font-medium text-nexus-muted block mb-2">Avatar Color</label>
+          <div>
+            <span className="text-[13px] font-medium text-[var(--ink-muted)] block mb-2">Badge marker swatch</span>
             <div className="flex gap-2 flex-wrap">
-              {avatarColors.map((color) => (
+              {AVATAR_SWATCHES.map((swatch) => {
+                const selected = user?.avatarColor === swatch.hex;
+                return (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    aria-label={`Select ${swatch.label} avatar swatch`}
+                    aria-pressed={selected}
+                    onClick={async () => {
+                      try {
+                        const { data } = await api.patch('/auth/profile', { avatarColor: swatch.hex });
+                        updateUser(data.user);
+                        toast.success('Avatar swatch updated');
+                      } catch {
+                        toast.error('Failed to update avatar swatch');
+                      }
+                    }}
+                    className={`w-11 h-11 rounded-sm border-2 flex items-center justify-center cursor-pointer transition-transform ${
+                      selected ? 'border-[var(--accent-live)]' : 'border-[var(--border-control)]'
+                    }`}
+                    style={{ backgroundColor: swatch.hex }}
+                  >
+                    {selected && <Check className="w-4 h-4 text-[#F7FAFC]" aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            <Input
+              label="Display name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Your display name"
+            />
+            <Input label="Email address" value={user?.email || ''} disabled />
+            <Input label="Username handle" value={`@${user?.username || ''}`} disabled />
+          </div>
+
+          <div>
+            <Button onClick={() => void handleSaveProfile()} isLoading={isSaving}>
+              Save profile changes
+            </Button>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'security' && (
+        <section className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] max-w-2xl flex flex-col gap-4">
+          <h2 className="text-[18px] font-semibold">Session security</h2>
+          <p className="text-[14px] text-[var(--ink-muted)]">
+            Access tokens expire every 15 minutes (`typ: access`) and refresh via HttpOnly rotating cookies.
+          </p>
+          <div className="rounded-sm border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] bg-[var(--surface-2)] px-4">
+            <div className="py-3.5 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[14px] font-medium">Authentication session</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">Refresh rotation with reuse detection</div>
+              </div>
+              <Badge tone="success">Active</Badge>
+            </div>
+            <div className="py-3.5 flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[14px] font-medium">Assigned workspace role</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">Server-enforced invite authorization</div>
+              </div>
+              <Badge tone="neutral">{user?.role || 'member'}</Badge>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'ai' && (
+        <section className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] max-w-2xl flex flex-col gap-4">
+          <h2 className="text-[18px] font-semibold">AI &amp; Telemetry defaults</h2>
+          <p className="text-[14px] text-[var(--ink-muted)]">
+            Default settings applied when entering the pre-flight lobby. Every session still prompts explicitly before joining.
+          </p>
+
+          <div className="rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] px-4">
+            <Switch
+              checked={user?.aiPreferences?.focusDetection ?? true}
+              onChange={async (val) => {
+                try {
+                  const { data } = await api.patch('/auth/profile', {
+                    aiPreferences: { ...user?.aiPreferences, focusDetection: val },
+                  });
+                  updateUser(data.user);
+                  toast.success(val ? 'Focus telemetry default enabled' : 'Focus telemetry default disabled');
+                } catch {
+                  toast.error('Failed to update preference');
+                }
+              }}
+              label="On-device focus estimation"
+              description="Runs FaceMesh gaze hysteresis locally; streams 2s numeric estimate bands only with consent."
+            />
+
+            <Switch
+              checked={user?.aiPreferences?.transcription ?? true}
+              onChange={async (val) => {
+                try {
+                  const { data } = await api.patch('/auth/profile', {
+                    aiPreferences: { ...user?.aiPreferences, transcription: val },
+                  });
+                  updateUser(data.user);
+                  toast.success(val ? 'Transcription default enabled' : 'Transcription default disabled');
+                } catch {
+                  toast.error('Failed to update preference');
+                }
+              }}
+              label="Server speech captions & Gemini debrief"
+              description="Streams room audio through Analysis API Faster-Whisper and generates summary after meeting end."
+            />
+
+            <Switch
+              checked={emotionOptIn}
+              onChange={(val) => {
+                setEmotionOptIn(val);
+                try {
+                  localStorage.setItem('nexus_emotion_opt_in', val ? 'true' : 'false');
+                } catch {
+                  // ignore
+                }
+                toast.success(val ? 'Expression label enabled' : 'Expression label disabled');
+              }}
+              label="Optional client expression readout"
+              description="Lazy-loads face expression weights strictly inside your browser tab (off by default)."
+            />
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'notifications' && (
+        <section className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] max-w-2xl flex flex-col gap-4">
+          <h2 className="text-[18px] font-semibold">Notifications (browser local)</h2>
+          <div className="rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] px-4">
+            <Switch
+              checked={notifPrefs.chatSounds}
+              onChange={(v) => setNotifPrefs((p) => ({ ...p, chatSounds: v }))}
+              label="Chat notification sounds"
+              description="Play a subtle chime when a room chat message arrives."
+            />
+            <Switch
+              checked={notifPrefs.focusAlerts}
+              onChange={(v) => setNotifPrefs((p) => ({ ...p, focusAlerts: v }))}
+              label="Sustained away notice"
+              description="Display a non-blocking alert when sustained look-away exceeds 2500ms."
+            />
+            <Switch
+              checked={notifPrefs.meetingReminders}
+              onChange={(v) => setNotifPrefs((p) => ({ ...p, meetingReminders: v }))}
+              label="Upcoming schedule alerts"
+              description="Highlight sessions starting within 30 minutes on the Overview deck."
+            />
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'appearance' && (
+        <section className="p-6 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] max-w-2xl flex flex-col gap-5">
+          <h2 className="text-[18px] font-semibold">Theme, motion &amp; accessibility</h2>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium text-[var(--ink-muted)]">Color theme</span>
+            <div className="grid grid-cols-2 gap-2.5 max-w-xs">
+              {(['dark', 'light'] as const).map((mode) => (
                 <button
-                  key={color}
-                  onClick={async () => {
-                    try {
-                      const { data } = await api.patch('/auth/profile', { avatarColor: color });
-                      updateUser(data.user);
-                      toast.success('Avatar color updated!');
-                    } catch {
-                      toast.error('Failed to update avatar color');
-                    }
-                  }}
-                  className={`w-8 h-8 rounded-full border-2 transition-transform hover:scale-110 flex items-center justify-center ${user?.avatarColor === color ? 'border-white scale-110' : 'border-transparent'}`}
-                  style={{ backgroundColor: color }}
+                  key={mode}
+                  type="button"
+                  aria-pressed={theme === mode}
+                  onClick={() => setTheme(mode)}
+                  className={`min-h-[44px] px-4 rounded-sm border text-[13px] font-medium capitalize transition-colors cursor-pointer ${
+                    theme === mode
+                      ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+                      : 'bg-[var(--surface-2)] text-[var(--ink-primary)] border-[var(--border-control)]'
+                  }`}
                 >
-                  {user?.avatarColor === color && <Check className="w-4 h-4 text-white" />}
+                  {mode} theme
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Name */}
-          <div className="space-y-4">
-            <Input
-              label="Display Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your display name"
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium text-[var(--ink-muted)]">Motion preference</span>
+            <div className="grid grid-cols-3 gap-2 max-w-md">
+              {(['system', 'on', 'off'] as ReducedMotionPreference[]).map((pref) => (
+                <button
+                  key={pref}
+                  type="button"
+                  aria-pressed={reducedMotion === pref}
+                  onClick={() => setReducedMotion(pref)}
+                  className={`min-h-[44px] px-3 rounded-sm border text-[13px] font-medium transition-colors cursor-pointer ${
+                    reducedMotion === pref
+                      ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+                      : 'bg-[var(--surface-2)] text-[var(--ink-primary)] border-[var(--border-control)]'
+                  }`}
+                >
+                  {pref === 'system' ? 'Follow OS' : pref === 'on' ? 'Reduced' : 'Standard'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium text-[var(--ink-muted)]">Room video tile crop</span>
+            <div className="grid grid-cols-2 gap-2.5 max-w-xs">
+              {(['cover', 'contain'] as const).map((fit) => (
+                <button
+                  key={fit}
+                  type="button"
+                  aria-pressed={appPrefs.gridFit === fit}
+                  onClick={() => setAppPrefs((p) => ({ ...p, gridFit: fit }))}
+                  className={`min-h-[44px] px-4 rounded-sm border text-[13px] font-medium capitalize cursor-pointer ${
+                    appPrefs.gridFit === fit
+                      ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+                      : 'bg-[var(--surface-2)] text-[var(--ink-primary)] border-[var(--border-control)]'
+                  }`}
+                >
+                  {fit}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] px-4">
+            <Switch
+              checked={shortcutsEnabled}
+              onChange={setShortcutsEnabled}
+              label="Single-key room shortcuts (M, V, C, W)"
+              description="Disabled while typing in inputs; turn off for WCAG 2.1.4 speech-input safety."
             />
-            <div className="flex items-center gap-2">
-              <Input label="Email" value={user?.email || ''} disabled className="opacity-60" />
-            </div>
-            <div className="flex items-center gap-2">
-              <Input label="Username" value={`@${user?.username || ''}`} disabled className="opacity-60" />
-            </div>
+            <Switch
+              checked={appPrefs.compactDensity}
+              onChange={(v) => setAppPrefs((p) => ({ ...p, compactDensity: v }))}
+              label="Compact workspace padding"
+              description="Reduces outer page padding across Overview, Meetings, and Analytics."
+            />
           </div>
-          
-          <div className="mt-6">
-            <Button onClick={handleSaveProfile} isLoading={isSaving}>
-              Save Changes
-            </Button>
-          </div>
-        </div>
+        </section>
       )}
-
-      {activeTab === 'security' && (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 max-w-2xl">
-          <h3 className="text-xl font-bold mb-4">Security</h3>
-          <p className="text-nexus-muted text-sm mb-6">Your session authentication and credentials are encrypted and stored via secure cookies or authorization tokens.</p>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm">Session Management</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Zero-trust token-based authentication</p>
-              </div>
-              <span className="text-xs font-bold text-nexus-success bg-nexus-success/10 px-2.5 py-1 rounded-lg">Active</span>
-            </div>
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm">Role & Privileges</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Assigned meeting permissions level</p>
-              </div>
-              <span className="text-xs font-bold text-nexus-primary bg-nexus-primary/10 px-2.5 py-1 rounded-lg uppercase">{user?.role}</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'ai' && (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 max-w-2xl">
-          <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-            <Brain className="w-6 h-6 text-nexus-primary" />
-            AI Intelligence
-          </h3>
-          <p className="text-nexus-muted text-sm mb-6">Manage how Nexus AI interacts with your meetings.</p>
-          
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Focus Detection</h4>
-                <p className="text-xs text-nexus-muted mt-1">Allow local camera analysis to calculate focus scores.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input 
-                  type="checkbox" 
-                  className="sr-only peer" 
-                  checked={user?.aiPreferences?.focusDetection ?? true}
-                  onChange={async (e) => {
-                    const val = e.target.checked;
-                    try {
-                      const { data } = await api.patch('/auth/profile', { aiPreferences: { ...user?.aiPreferences, focusDetection: val } });
-                      updateUser(data.user);
-                      toast.success(val ? 'Focus Detection Enabled' : 'Focus Detection Disabled');
-                    } catch {
-                      toast.error('Failed to update AI settings');
-                    }
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Live Transcription</h4>
-                <p className="text-xs text-nexus-muted mt-1">Allow Nexus to transcribe your speech using the local Faster-Whisper AI pipeline.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={user?.aiPreferences?.transcription ?? true}
-                  onChange={async (e) => {
-                    const val = e.target.checked;
-                    try {
-                      const { data } = await api.patch('/auth/profile', { aiPreferences: { ...user?.aiPreferences, transcription: val } });
-                      updateUser(data.user);
-                      toast.success(val ? 'Transcription Enabled' : 'Transcription Disabled');
-                    } catch {
-                      toast.error('Failed to update AI settings');
-                    }
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Facial Expression Overlay (Opt-In)</h4>
-                <p className="text-xs text-nexus-muted mt-1">Display local facial expression indicator on your tile (loads client-side models only when enabled).</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  defaultChecked={localStorage.getItem('nexus_emotion_opt_in') === 'true'}
-                  onChange={(e) => {
-                    localStorage.setItem('nexus_emotion_opt_in', e.target.checked ? 'true' : 'false');
-                    toast.success(e.target.checked ? 'Expression indicator enabled' : 'Expression indicator disabled');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'notifications' && (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 max-w-2xl">
-          <h3 className="text-xl font-bold mb-2">Notification Preferences</h3>
-          <p className="text-nexus-muted text-xs mb-6">Local client preferences (saved in browser)</p>
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Chat Notification Sounds</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Play subtle audio chime when new chat message arrives.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={notifPrefs.chatSounds}
-                  onChange={(e) => {
-                    setNotifPrefs(prev => ({ ...prev, chatSounds: e.target.checked }));
-                    toast.success(e.target.checked ? 'Chat sounds enabled' : 'Chat sounds muted');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Focus Lost Warning Toast</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Display toast alert when camera detects sustained gaze away.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={notifPrefs.focusAlerts}
-                  onChange={(e) => {
-                    setNotifPrefs(prev => ({ ...prev, focusAlerts: e.target.checked }));
-                    toast.success(e.target.checked ? 'Focus alerts enabled' : 'Focus alerts silenced');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Upcoming Meeting Reminder</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Show in-app notification when meeting is starting soon.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={notifPrefs.meetingReminders}
-                  onChange={(e) => {
-                    setNotifPrefs(prev => ({ ...prev, meetingReminders: e.target.checked }));
-                    toast.success(e.target.checked ? 'Meeting reminders enabled' : 'Meeting reminders disabled');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'appearance' && (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 max-w-2xl">
-          <h3 className="text-xl font-bold mb-2">Appearance & Display</h3>
-          <p className="text-nexus-muted text-xs mb-6">Local interface customization (saved in browser)</p>
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Compact Interface Density</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Reduce padding and card heights for dense monitor layouts.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={appPrefs.compactDensity}
-                  onChange={(e) => {
-                    setAppPrefs(prev => ({ ...prev, compactDensity: e.target.checked }));
-                    toast.success(e.target.checked ? 'Compact density active' : 'Standard density restored');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Video Tile Aspect Ratio</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Control how participant video tracks fill their tile grid.</p>
-              </div>
-              <div className="flex gap-2">
-                {(['cover', 'contain'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    onClick={() => {
-                      setAppPrefs(prev => ({ ...prev, gridFit: mode }));
-                      toast.success(`Video display set to ${mode}`);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                      appPrefs.gridFit === mode
-                        ? 'bg-nexus-primary/20 text-nexus-primary border-nexus-primary/40 font-semibold'
-                        : 'bg-white/5 text-nexus-muted border-white/5 hover:bg-white/10'
-                    }`}
-                  >
-                    {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5">
-              <div>
-                <h4 className="font-medium text-sm text-white">Soft Matte Vignette</h4>
-                <p className="text-xs text-nexus-muted mt-0.5">Subtle edge vignette on local preview video feeds.</p>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={appPrefs.vignetteEffect}
-                  onChange={(e) => {
-                    setAppPrefs(prev => ({ ...prev, vignetteEffect: e.target.checked }));
-                    toast.success(e.target.checked ? 'Vignette enabled' : 'Vignette disabled');
-                  }}
-                />
-                <div className="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-nexus-primary"></div>
-              </label>
-            </div>
-          </div>
-        </div>
-      )}
-    </motion.div>
+    </div>
   );
 };
 

@@ -1,14 +1,22 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Plus, Video, Calendar, Clock, Users, Keyboard, RefreshCw } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Plus, Keyboard, RefreshCw, ArrowRight, Clock, Users } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { useThemeStore } from '../store/themeStore';
 import { meetingService } from '../services/meetingService';
 import type { Meeting } from '../types';
 import toast from 'react-hot-toast';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { EmptyState, ErrorBanner, Skeleton } from '../components/ui/States';
 import { CreateMeetingModal } from '../components/meeting/CreateMeetingModal';
 import { JoinCodeModal } from '../components/meeting/JoinCodeModal';
+import {
+  formatRelativeCountdown,
+  partitionUpcomingMeetings,
+  resolveMediaPermissionStatus,
+  type MediaPermissionStatus,
+} from '../utils/scheduleHelpers';
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -17,29 +25,53 @@ const getGreeting = () => {
   return 'Good evening';
 };
 
+const PERMISSION_META: Record<
+  MediaPermissionStatus,
+  { label: string; tone: 'success' | 'warning' | 'neutral' }
+> = {
+  granted: { label: 'Granted', tone: 'success' },
+  denied: { label: 'Blocked', tone: 'warning' },
+  prompt: { label: 'Ask in lobby', tone: 'neutral' },
+  unknown: { label: 'Unknown', tone: 'neutral' },
+};
+
 const Dashboard = () => {
   const { user } = useAuthStore();
+  const shortcutsEnabled = useThemeStore((s) => s.shortcutsEnabled);
   const navigate = useNavigate();
+
   const [upcomingMeetings, setUpcomingMeetings] = useState<Meeting[]>([]);
+  const [recentEnded, setRecentEnded] = useState<Meeting | null>(null);
+  const [permissionState, setPermissionState] = useState<MediaPermissionStatus>('unknown');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isJoinCodeModalOpen, setIsJoinCodeModalOpen] = useState(false);
 
   const fetchMeetings = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) setIsRefreshing(true);
+    setLoadError(null);
     try {
-      const data = await meetingService.getMyMeetings('upcoming');
-      const isTerminal = (m: Meeting) => m.status === 'ended' || m.status === 'expired' || m.status === 'cancelled';
+      const data = await meetingService.getMyMeetings('all');
+      const isTerminal = (m: Meeting) =>
+        m.status === 'ended' || m.status === 'expired' || m.status === 'cancelled';
+
       const upcomingList = (data.upcoming || [...(data.hosted || []), ...(data.invited || [])])
-        .filter(m => !isTerminal(m))
+        .filter((m) => !isTerminal(m))
         .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
 
-      setUpcomingMeetings(upcomingList);
-      if (isManualRefresh) toast.success('Schedule refreshed');
-    } catch (err: unknown) {
-      console.error(err);
-      toast.error('Failed to load meetings');
+      const uniqueUpcoming = Array.from(new Map(upcomingList.map((m) => [m.id, m])).values());
+      setUpcomingMeetings(uniqueUpcoming);
+
+      const endedList = (data.history || [...(data.hosted || []), ...(data.invited || [])])
+        .filter((m) => m.status === 'ended')
+        .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
+      setRecentEnded(endedList[0] || null);
+
+      if (isManualRefresh) toast.success('Schedule updated');
+    } catch {
+      setLoadError('Unable to load your meeting schedule. Verify server connectivity and retry.');
     } finally {
       setIsLoading(false);
       if (isManualRefresh) setIsRefreshing(false);
@@ -47,9 +79,13 @@ const Dashboard = () => {
   }, []);
 
   useEffect(() => {
-    const initial = setTimeout(() => { void fetchMeetings(); }, 0);
-    // Bounded periodic refresh every 60 seconds to keep upcoming list fresh
-    const interval = setInterval(() => { void fetchMeetings(); }, 60000);
+    const initial = setTimeout(() => {
+      void fetchMeetings();
+      void resolveMediaPermissionStatus().then(setPermissionState);
+    }, 0);
+    const interval = setInterval(() => {
+      void fetchMeetings();
+    }, 60000);
     return () => {
       clearTimeout(initial);
       clearInterval(interval);
@@ -65,10 +101,9 @@ const Dashboard = () => {
     waitingRoomEnabled?: boolean;
   }) => {
     const res = await meetingService.createMeeting(data);
-    toast.success('Meeting created successfully');
+    toast.success('Meeting created');
     await fetchMeetings();
 
-    // If instant meeting (scheduled within 60s of current time), route directly to lobby
     const isInstant = Math.abs(new Date(data.scheduledAt).getTime() - Date.now()) < 60000;
     if (isInstant && res.meeting?.roomCode) {
       navigate(`/lobby/${res.meeting.roomCode}`);
@@ -80,113 +115,268 @@ const Dashboard = () => {
       navigate(`/meeting/${meeting.id}/summary`);
       return;
     }
-    if (meeting.status === 'expired') {
-      toast.error('This meeting has expired and cannot be launched.');
-      fetchMeetings();
-      return;
-    }
-    if (meeting.status === 'cancelled') {
-      toast.error('This meeting has been cancelled.');
-      fetchMeetings();
+    if (meeting.status === 'expired' || meeting.status === 'cancelled') {
+      toast.error(`This meeting is ${meeting.status}.`);
+      void fetchMeetings();
       return;
     }
     navigate(`/lobby/${meeting.roomCode}`);
   };
 
-  const containerVariants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: { staggerChildren: 0.05 }
-    }
-  };
+  const todayLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: 12 },
-    show: { opacity: 1, y: 0, transition: { type: 'spring' as const, stiffness: 400, damping: 30 } }
-  };
-
-  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const { spotlight, queue } = partitionUpcomingMeetings(upcomingMeetings);
+  const permBadge = PERMISSION_META[permissionState];
 
   return (
-    <motion.div 
-      className="w-full relative"
-      variants={containerVariants}
-      initial="hidden"
-      animate="show"
-    >
-      {/* Header — Calm greeting */}
-      <motion.div variants={itemVariants} className="mb-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="w-full flex flex-col gap-8">
+      {/* Compact Header + Actions */}
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[var(--border-hairline)]">
         <div>
-          <h1 className="text-2xl font-semibold font-display tracking-tight mb-1">
-            {getGreeting()}, {user?.name}
+          <p className="text-[12px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+            {todayLabel}
+          </p>
+          <h1 className="text-[clamp(1.5rem,1.3vw+1rem,2rem)] font-semibold tracking-[-0.025em] text-[var(--ink-primary)]">
+            {getGreeting()}, {user?.name || 'Member'}
           </h1>
-          <p className="text-nexus-muted text-body">{today}</p>
         </div>
-        <button
-          onClick={() => fetchMeetings(true)}
-          disabled={isRefreshing}
-          className="self-start sm:self-center flex items-center gap-2 px-3 py-1.5 text-xs text-nexus-muted hover:text-white bg-white/5 hover:bg-white/10 rounded-lg border border-white/5 transition-all"
-          title="Refresh schedule"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </motion.div>
 
-      {/* Action Row */}
-      <motion.div variants={itemVariants} className="flex items-center gap-3 mb-10">
-        <Button 
-          onClick={() => setIsModalOpen(true)}
-        >
-          <Plus className="w-4 h-4" />
-          New meeting
-        </Button>
-        <Button 
-          variant="secondary"
-          onClick={() => setIsJoinCodeModalOpen(true)}
-        >
-          <Keyboard className="w-4 h-4" />
-          Join with code
-        </Button>
-      </motion.div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void fetchMeetings(true)}
+            disabled={isRefreshing}
+            aria-label="Refresh schedule"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setIsJoinCodeModalOpen(true)}
+          >
+            <Keyboard className="w-4 h-4" aria-hidden="true" />
+            <span>Join with code</span>
+          </Button>
+          <Button type="button" variant="primary" onClick={() => setIsModalOpen(true)}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>New meeting</span>
+          </Button>
+        </div>
+      </header>
 
-      {/* Schedule Section */}
-      <motion.div variants={itemVariants}>
-        <h2 className="text-label-sm text-nexus-muted uppercase tracking-wider mb-4 flex items-center gap-2">
-          <Calendar className="w-4 h-4" /> Upcoming schedule
-        </h2>
-        
-        {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {[1, 2, 3].map(i => <div key={i} className="h-36 bg-nexus-surface rounded-card animate-pulse" />)}
-          </div>
-        ) : upcomingMeetings.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {upcomingMeetings.map((meeting, idx) => (
-              <MeetingCard
-                key={meeting.id}
-                meeting={meeting}
-                onJoin={() => handleJoin(meeting)}
-                isHost={meeting.hostId === user?.id}
-                delay={idx * 0.05}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <Video className="w-10 h-10 text-nexus-muted mb-4 opacity-30" />
-            <p className="text-nexus-muted text-body mb-1">Nothing on the calendar yet.</p>
-            <p className="text-nexus-muted/60 text-sm mb-6">Schedule a meeting to get your team together.</p>
-            <Button variant="secondary" onClick={() => setIsModalOpen(true)}>
-              <Plus className="w-4 h-4" />
-              Create Meeting
-            </Button>
-          </div>
-        )}
-      </motion.div>
+      {loadError && (
+        <ErrorBanner
+          title="Schedule unavailable"
+          message={loadError}
+          onRetry={() => void fetchMeetings(true)}
+        />
+      )}
 
-      <CreateMeetingModal 
+      {/* Asymmetric 7 : 5 Command Deck */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left 7 Columns: Spotlight + Chronological Schedule */}
+        <section aria-labelledby="schedule-heading" className="lg:col-span-7 flex flex-col gap-5">
+          <div className="flex items-center justify-between">
+            <h2 id="schedule-heading" className="text-[13px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+              Upcoming schedule ({upcomingMeetings.length})
+            </h2>
+            <Link
+              to="/meetings"
+              className="text-[13px] font-medium text-[var(--ink-primary)] underline underline-offset-4 hover:text-[var(--ink-muted)]"
+            >
+              View all meetings
+            </Link>
+          </div>
+
+          {isLoading ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ) : upcomingMeetings.length === 0 ? (
+            <EmptyState
+              title="No sessions scheduled"
+              description="Launch an instant invite-only room or schedule a time for your team."
+              actionLabel="New meeting"
+              onAction={() => setIsModalOpen(true)}
+            />
+          ) : (
+            <div className="flex flex-col gap-4">
+              {/* Spotlight Session Card */}
+              {spotlight && (
+                <div className="p-5 rounded-md bg-[var(--surface-1)] border border-[var(--border-control)] shadow-matte flex flex-col gap-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge tone={spotlight.status === 'active' ? 'live' : 'warning'}>
+                      {spotlight.status === 'active'
+                        ? 'Live session'
+                        : formatRelativeCountdown(new Date(spotlight.scheduledAt).getTime())}
+                    </Badge>
+                    <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                      ROOM {spotlight.roomCode}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3 className="text-[18px] font-semibold text-[var(--ink-primary)]">
+                      {spotlight.title}
+                    </h3>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-4 text-[13px] text-[var(--ink-muted)] font-mono tabular-nums">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                        {new Date(spotlight.scheduledAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}{' '}
+                        ({spotlight.scheduledDurationMins}m)
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                        {spotlight.hostId === user?.id
+                          ? `${spotlight.participantUsernames?.length || 0} invited`
+                          : 'Invited'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[12px] text-[var(--ink-muted)]">
+                      {spotlight.waitingRoomEnabled ? 'Waiting room enabled' : 'Direct invite entry'}
+                    </span>
+                    <Button type="button" onClick={() => handleJoin(spotlight)}>
+                      <span>Enter lobby</span>
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Chronological Queue List */}
+              {queue.length > 0 && (
+                <div className="rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
+                  {queue.map((meeting) => {
+                    const dt = new Date(meeting.scheduledAt);
+                    const isHost = meeting.hostId === user?.id;
+                    return (
+                      <button
+                        key={meeting.id}
+                        type="button"
+                        onClick={() => handleJoin(meeting)}
+                        className="w-full text-left p-4 hover:bg-[var(--surface-2)] transition-colors duration-[90ms] flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                              {dt.toLocaleDateString([], { month: 'short', day: 'numeric' })} ·{' '}
+                              {dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                            <span className="text-[12px] font-mono text-[var(--ink-muted)]">
+                              · {meeting.scheduledDurationMins}m
+                            </span>
+                          </div>
+                          <div className="text-[15px] font-medium text-[var(--ink-primary)] mt-1 truncate">
+                            {meeting.title}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <Badge tone="neutral">{isHost ? 'Host' : 'Invited'}</Badge>
+                          <span className="text-[13px] font-medium text-[var(--ink-primary)] inline-flex items-center gap-1">
+                            Lobby <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Right 5 Columns: Privacy, Hardware & Recent Debrief Ledger */}
+        <aside aria-labelledby="readiness-heading" className="lg:col-span-5 flex flex-col gap-5">
+          <h2 id="readiness-heading" className="text-[13px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+            Device &amp; privacy posture
+          </h2>
+
+          <div className="rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)] px-4">
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-medium text-[var(--ink-primary)]">Camera &amp; microphone</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">
+                  Verified per-browser in pre-flight lobby
+                </div>
+              </div>
+              <Badge tone={permBadge.tone}>{permBadge.label}</Badge>
+            </div>
+
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-medium text-[var(--ink-primary)]">Focus telemetry default</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">On-device FaceMesh &amp; 90d score log</div>
+              </div>
+              <Badge tone={(user?.aiPreferences?.focusDetection ?? true) ? 'live' : 'neutral'}>
+                {(user?.aiPreferences?.focusDetection ?? true) ? 'Opt-in default' : 'Disabled'}
+              </Badge>
+            </div>
+
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-medium text-[var(--ink-primary)]">Speech captions default</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">Analysis API Whisper + Gemini</div>
+              </div>
+              <Badge tone={(user?.aiPreferences?.transcription ?? true) ? 'live' : 'neutral'}>
+                {(user?.aiPreferences?.transcription ?? true) ? 'Opt-in default' : 'Disabled'}
+              </Badge>
+            </div>
+
+            <div className="py-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[14px] font-medium text-[var(--ink-primary)]">In-call shortcuts</div>
+                <div className="text-[12px] text-[var(--ink-muted)]">Single keys M, V, C, W</div>
+              </div>
+              <Link
+                to="/settings"
+                className="text-[13px] font-medium text-[var(--ink-primary)] underline underline-offset-4 hover:text-[var(--ink-muted)]"
+              >
+                {shortcutsEnabled ? 'Enabled (edit)' : 'Off (edit)'}
+              </Link>
+            </div>
+          </div>
+
+          {recentEnded && (
+            <div className="p-4 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-2.5">
+              <div className="text-[11px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                Latest completed debrief
+              </div>
+              <div className="text-[15px] font-medium text-[var(--ink-primary)] truncate">
+                {recentEnded.title}
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">
+                  {new Date(recentEnded.scheduledAt).toLocaleDateString()}
+                </span>
+                <Link
+                  to={`/meeting/${recentEnded.id}/summary`}
+                  className="text-[13px] font-medium text-[var(--ink-primary)] underline underline-offset-4 hover:text-[var(--ink-muted)]"
+                >
+                  Open debrief
+                </Link>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <CreateMeetingModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onSubmit={handleCreateMeeting}
@@ -196,64 +386,7 @@ const Dashboard = () => {
         isOpen={isJoinCodeModalOpen}
         onClose={() => setIsJoinCodeModalOpen(false)}
       />
-    </motion.div>
-  );
-};
-
-const MeetingCard = ({ meeting, onJoin, isHost, delay }: { meeting: Meeting; onJoin: () => void; isHost: boolean; delay: number }) => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 60000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const date = new Date(meeting.scheduledAt);
-  const isNow = Math.abs(date.getTime() - now) < 15 * 60 * 1000 || meeting.status === 'active';
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, type: 'spring', stiffness: 400, damping: 30 }}
-      className={`bg-nexus-surface rounded-card p-5 border border-transparent hover:border-nexus-borderHover transition-all duration-200 cursor-pointer group ${isNow ? 'border-nexus-primary/30' : ''}`}
-      onClick={onJoin}
-    >
-      {/* Time */}
-      <p className="text-label text-nexus-text font-display mb-1">
-        {date.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-      </p>
-      
-      {/* Title */}
-      <h3 className="text-body font-medium text-nexus-text mb-3">
-        {meeting.title}
-        {isNow && (
-          <span className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-nexus-danger/15 text-nexus-danger border border-nexus-danger/20">
-            <span className="w-1.5 h-1.5 rounded-full bg-nexus-danger animate-pulse-soft" />
-            LIVE
-          </span>
-        )}
-      </h3>
-
-      {/* Meta */}
-      <div className="flex items-center gap-3 text-xs text-nexus-muted">
-        <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {meeting.scheduledDurationMins}m</span>
-        <span className="flex items-center gap-1"><Users className="w-3 h-3" /> {isHost ? (meeting.participantUsernames?.length || 0) : 'Invited'}</span>
-      </div>
-
-      {/* Stacked Avatars */}
-      <div className="flex -space-x-2 mt-3">
-        {(meeting.participantUsernames || []).slice(0, 3).map((_, i) => (
-          <div key={i} className="w-7 h-7 rounded-full bg-nexus-bg border-2 border-nexus-surface flex items-center justify-center text-[10px] font-medium text-nexus-muted">
-            {String.fromCharCode(65 + i)}
-          </div>
-        ))}
-        {(meeting.participantUsernames?.length || 0) > 3 && (
-          <div className="w-7 h-7 rounded-full bg-nexus-bg border-2 border-nexus-surface flex items-center justify-center text-[10px] font-medium text-nexus-muted">
-            +{(meeting.participantUsernames?.length || 0) - 3}
-          </div>
-        )}
-      </div>
-    </motion.div>
+    </div>
   );
 };
 

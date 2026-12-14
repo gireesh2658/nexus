@@ -1,45 +1,67 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Video, Calendar, Clock, Search, Filter, RefreshCw, XCircle } from 'lucide-react';
+import { Calendar, Clock, Search, RefreshCw, XCircle } from 'lucide-react';
 import { meetingService } from '../services/meetingService';
 import type { Meeting } from '../types';
 import toast from 'react-hot-toast';
 import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { Modal } from '../components/ui/Modal';
+import { EmptyState, ErrorBanner, Skeleton } from '../components/ui/States';
 
 type FilterType = 'all' | 'upcoming' | 'active' | 'history' | 'hosted' | 'invited';
+
+const STATUS_TONE: Record<string, 'live' | 'success' | 'warning' | 'danger' | 'neutral'> = {
+  active: 'live',
+  scheduled: 'neutral',
+  waiting: 'warning',
+  ended: 'success',
+  expired: 'warning',
+  cancelled: 'danger',
+};
 
 const Meetings = () => {
   const [hostedMeetings, setHostedMeetings] = useState<Meeting[]>([]);
   const [invitedMeetings, setInvitedMeetings] = useState<Meeting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<Meeting | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const searchInputId = useId();
   const limit = 20;
   const navigate = useNavigate();
 
-  const fetchMeetings = useCallback(async (isManual = false, pageNum = page) => {
-    if (isManual) setIsRefreshing(true);
-    try {
-      const data = await meetingService.getMyMeetings(undefined, pageNum, limit);
-      setHostedMeetings(data.hosted || []);
-      setInvitedMeetings(data.invited || []);
-      const maxTotal = Math.max(data.total?.hosted || 0, data.total?.invited || 0);
-      setHasMore(pageNum * limit < maxTotal);
-      if (isManual) toast.success('Meetings updated');
-    } catch {
-      toast.error('Failed to load meetings');
-    } finally {
-      setIsLoading(false);
-      if (isManual) setIsRefreshing(false);
-    }
-  }, [page]);
+  const fetchMeetings = useCallback(
+    async (isManual = false, pageNum = page) => {
+      if (isManual) setIsRefreshing(true);
+      setLoadError(null);
+      try {
+        const data = await meetingService.getMyMeetings(undefined, pageNum, limit);
+        setHostedMeetings(data.hosted || []);
+        setInvitedMeetings(data.invited || []);
+        const maxTotal = Math.max(data.total?.hosted || 0, data.total?.invited || 0);
+        setHasMore(pageNum * limit < maxTotal);
+        if (isManual) toast.success('Meetings updated');
+      } catch {
+        setLoadError('Failed to fetch meeting archive. Verify signaling connection.');
+      } finally {
+        setIsLoading(false);
+        if (isManual) setIsRefreshing(false);
+      }
+    },
+    [page]
+  );
 
   useEffect(() => {
-    const t = setTimeout(() => { void fetchMeetings(false, page); }, 0);
+    const t = setTimeout(() => {
+      void fetchMeetings(false, page);
+    }, 0);
     return () => clearTimeout(t);
   }, [fetchMeetings, page]);
 
@@ -53,286 +75,308 @@ const Meetings = () => {
     }
   };
 
-  const handleCancelMeeting = async (meetingId: string) => {
-    if (!window.confirm('Are you sure you want to cancel this meeting?')) return;
+  const confirmCancelMeeting = async () => {
+    if (!cancelTarget) return;
+    setIsCancelling(true);
     try {
-      await meetingService.cancelMeeting(meetingId);
-      toast.success('Meeting cancelled successfully');
+      await meetingService.cancelMeeting(cancelTarget.id);
+      toast.success('Meeting cancelled');
+      setCancelTarget(null);
       void fetchMeetings();
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: string } } };
       toast.error(axiosErr.response?.data?.error || 'Failed to cancel meeting');
+    } finally {
+      setIsCancelling(false);
     }
   };
 
   const allMeetings = (() => {
-    let list: (Meeting & { _isHost: boolean })[] = [];
-    list = list.concat(hostedMeetings.map(m => ({ ...m, _isHost: true })));
-    list = list.concat(invitedMeetings.map(m => ({ ...m, _isHost: false })));
+    let list: (Meeting & { _isHost: boolean })[] = [
+      ...hostedMeetings.map((m) => ({ ...m, _isHost: true })),
+      ...invitedMeetings.map((m) => ({ ...m, _isHost: false })),
+    ];
 
-    // De-duplicate if same meeting appears in both
     const seen = new Set<string>();
-    list = list.filter(m => {
+    list = list.filter((m) => {
       if (seen.has(m.id)) return false;
       seen.add(m.id);
       return true;
     });
 
-    if (filter === 'hosted') {
-      list = list.filter(m => m._isHost);
-    } else if (filter === 'invited') {
-      list = list.filter(m => !m._isHost);
-    } else if (filter === 'upcoming') {
-      list = list.filter(m => (m.status === 'scheduled' || m.status === 'waiting' || m.status === 'active'));
-    } else if (filter === 'active') {
-      list = list.filter(m => m.status === 'active');
-    } else if (filter === 'history') {
-      list = list.filter(m => (m.status === 'ended' || m.status === 'expired' || m.status === 'cancelled'));
-    }
+    if (filter === 'hosted') list = list.filter((m) => m._isHost);
+    else if (filter === 'invited') list = list.filter((m) => !m._isHost);
+    else if (filter === 'upcoming')
+      list = list.filter((m) => m.status === 'scheduled' || m.status === 'waiting' || m.status === 'active');
+    else if (filter === 'active') list = list.filter((m) => m.status === 'active');
+    else if (filter === 'history')
+      list = list.filter((m) => m.status === 'ended' || m.status === 'expired' || m.status === 'cancelled');
 
     if (search.trim()) {
       const q = search.toLowerCase();
-      list = list.filter(m => m.title.toLowerCase().includes(q) || m.roomCode.toLowerCase().includes(q));
+      list = list.filter((m) => m.title.toLowerCase().includes(q) || m.roomCode.toLowerCase().includes(q));
     }
 
     return list.sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
   })();
 
-  const statusBadge = (status: string) => {
-    const styles: Record<string, string> = {
-      active: 'bg-nexus-success/20 text-nexus-success border-nexus-success/30',
-      scheduled: 'bg-nexus-primary/20 text-nexus-primary border-nexus-primary/30',
-      waiting: 'bg-nexus-cyan/20 text-nexus-cyan border-nexus-cyan/30',
-      ended: 'bg-white/10 text-nexus-muted border-white/10',
-      expired: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-      cancelled: 'bg-nexus-danger/20 text-nexus-danger border-nexus-danger/30',
-    };
-    return styles[status] || styles.scheduled;
+  const renderActions = (meeting: Meeting & { _isHost: boolean }) => {
+    const isLive = meeting.status === 'active';
+    const isEnded = meeting.status === 'ended';
+    const isScheduled = meeting.status === 'scheduled' || meeting.status === 'waiting';
+
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {isEnded && (
+          <Button variant="secondary" onClick={() => navigate(`/meeting/${meeting.id}/summary`)}>
+            View debrief
+          </Button>
+        )}
+
+        {isLive && (
+          <Button variant="primary" onClick={() => navigate(`/lobby/${meeting.roomCode}`)}>
+            Join live
+          </Button>
+        )}
+
+        {isScheduled && (
+          <>
+            {!meeting._isHost && meeting.myStatus === 'pending' && (
+              <>
+                <Button variant="secondary" onClick={() => void handleRespondInvite(meeting.id, 'accepted')}>
+                  Accept
+                </Button>
+                <Button variant="ghost" onClick={() => void handleRespondInvite(meeting.id, 'declined')}>
+                  Decline
+                </Button>
+              </>
+            )}
+            {!meeting._isHost && meeting.myStatus === 'declined' ? (
+              <Badge tone="neutral">Declined</Badge>
+            ) : (
+              <Button variant="secondary" onClick={() => navigate(`/lobby/${meeting.roomCode}`)}>
+                Enter lobby
+              </Button>
+            )}
+            {meeting._isHost && (
+              <button
+                type="button"
+                onClick={() => setCancelTarget(meeting)}
+                aria-label={`Cancel ${meeting.title}`}
+                title="Cancel meeting"
+                className="min-w-[44px] min-h-[44px] rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--status-danger)] inline-flex items-center justify-center cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    );
   };
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="w-full">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+    <div className="w-full flex flex-col gap-6">
+      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pb-6 border-b border-[var(--border-hairline)]">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">All Meetings</h1>
-          <p className="text-nexus-muted mt-1">View and manage all your scheduled, active, and past meetings.</p>
+          <p className="text-[12px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+            Session directory
+          </p>
+          <h1 className="text-[clamp(1.5rem,1.3vw+1rem,2rem)] font-semibold tracking-[-0.025em]">
+            All meetings
+          </h1>
         </div>
-        <button
-          onClick={() => fetchMeetings(true)}
-          disabled={isRefreshing}
-          className="flex items-center gap-2 px-3 py-1.5 text-xs text-nexus-muted hover:text-white bg-white/5 hover:bg-white/10 rounded-lg border border-white/5 transition-all"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
+        <Button type="button" variant="secondary" onClick={() => void fetchMeetings(true)} disabled={isRefreshing}>
+          <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <span>Refresh</span>
+        </Button>
+      </header>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-6">
+      {loadError && (
+        <ErrorBanner
+          title="Could not load meetings"
+          message={loadError}
+          onRetry={() => void fetchMeetings(true)}
+        />
+      )}
+
+      {/* Search & Filter Strip */}
+      <div className="flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-nexus-muted" />
+          <label htmlFor={searchInputId} className="sr-only">
+            Search meetings by title or room code
+          </label>
+          <Search
+            className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ink-muted)] pointer-events-none"
+            aria-hidden="true"
+          />
           <input
-            type="text"
-            placeholder="Search by title or room code..."
+            id={searchInputId}
+            type="search"
+            placeholder="Search by meeting title or room code..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-black/40 border border-nexus-border rounded-xl pl-11 pr-4 py-3 text-white focus:outline-none focus:border-nexus-primary focus:ring-1 focus:ring-nexus-primary transition-all text-sm"
+            className="w-full min-h-[44px] bg-[var(--surface-1)] border border-[var(--border-control)] rounded-sm pl-10 pr-4 text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-placeholder)]"
           />
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0">
-          {(['all', 'upcoming', 'active', 'history', 'hosted'] as const).map((f) => (
+
+        <div className="flex gap-1.5 overflow-x-auto pb-1 lg:pb-0" role="tablist" aria-label="Filter meetings">
+          {(['all', 'upcoming', 'active', 'history', 'hosted', 'invited'] as const).map((f) => (
             <button
               key={f}
+              type="button"
+              role="tab"
+              aria-selected={filter === f}
               onClick={() => setFilter(f)}
-              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all whitespace-nowrap border ${
+              className={`min-h-[44px] px-3.5 rounded-sm text-[13px] font-medium whitespace-nowrap border transition-colors cursor-pointer ${
                 filter === f
-                  ? 'bg-nexus-primary/20 text-nexus-primary border-nexus-primary/30 font-semibold'
-                  : 'bg-white/5 text-nexus-muted border-white/5 hover:bg-white/10 hover:text-white'
+                  ? 'bg-[var(--cta-bg)] text-[var(--cta-ink)] border-transparent'
+                  : 'bg-[var(--surface-1)] text-[var(--ink-primary)] border-[var(--border-control)] hover:bg-[var(--surface-2)]'
               }`}
             >
-              <Filter className="w-3 h-3 inline mr-1.5 opacity-70" />
               {f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Meeting Table */}
-      <div className="glass-panel rounded-2xl overflow-hidden border border-white/5">
-        {isLoading ? (
-          <div className="p-8 space-y-4">
-            {[1, 2, 3, 4].map(i => <div key={i} className="h-16 bg-white/5 rounded-xl animate-pulse" />)}
+      {/* Results */}
+      {isLoading ? (
+        <div className="flex flex-col gap-3">
+          {[1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-20 w-full" />
+          ))}
+        </div>
+      ) : allMeetings.length === 0 ? (
+        <EmptyState
+          title="No matching meetings"
+          description={search ? 'Clear the search filter or check another category tab.' : 'Nothing scheduled under this filter.'}
+          actionLabel={search ? 'Clear search' : undefined}
+          onAction={search ? () => setSearch('') : undefined}
+        />
+      ) : (
+        <>
+          {/* Mobile Cards (< md) */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {allMeetings.map((meeting) => {
+              const dt = new Date(meeting.scheduledAt);
+              return (
+                <div
+                  key={meeting.id}
+                  className="p-4 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] font-semibold text-[var(--ink-primary)] truncate">
+                        {meeting.title}
+                      </h2>
+                      <p className="text-[12px] font-mono text-[var(--ink-muted)] mt-0.5">
+                        #{meeting.roomCode} · {meeting._isHost ? 'Host' : 'Invited'}
+                      </p>
+                    </div>
+                    <Badge tone={STATUS_TONE[meeting.status] || 'neutral'}>
+                      {meeting.status}
+                    </Badge>
+                  </div>
+
+                  <div className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums flex items-center gap-3">
+                    <span>{dt.toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                    <span>{dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span>{meeting.scheduledDurationMins || 60}m</span>
+                  </div>
+
+                  <div className="pt-2 border-t border-[var(--border-hairline)]">{renderActions(meeting)}</div>
+                </div>
+              );
+            })}
           </div>
-        ) : allMeetings.length === 0 ? (
-          <div className="p-12 flex flex-col items-center text-center">
-            <Video className="w-12 h-12 text-nexus-muted/50 mb-4" />
-            <h3 className="text-lg font-bold mb-1">No meetings found</h3>
-            <p className="text-nexus-muted text-sm">{search ? 'Try a different search term.' : 'You have no meetings in this view.'}</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
+
+          {/* Desktop Ledger Table (md+) */}
+          <div className="hidden md:block rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] overflow-x-auto">
+            <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-white/5">
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider">Title</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider">Status</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider hidden md:table-cell">Date & Time</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider hidden lg:table-cell">Duration</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider">Role</th>
-                  <th className="px-6 py-4 text-xs font-semibold text-nexus-muted uppercase tracking-wider text-right">Action</th>
+                <tr className="border-b border-[var(--border-hairline)] text-[11px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                  <th className="px-5 py-3.5">Session</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Date &amp; time</th>
+                  <th className="px-5 py-3.5">Duration</th>
+                  <th className="px-5 py-3.5">Role</th>
+                  <th className="px-5 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-[var(--border-hairline)]">
                 {allMeetings.map((meeting) => {
                   const date = new Date(meeting.scheduledAt);
-                  const isLive = meeting.status === 'active';
-                  const isEnded = meeting.status === 'ended';
-                  const isExpired = meeting.status === 'expired';
-                  const isCancelled = meeting.status === 'cancelled';
-                  const isScheduled = meeting.status === 'scheduled' || meeting.status === 'waiting';
-
                   return (
-                    <tr key={meeting.id} className="border-b border-white/5 hover:bg-white/[0.02] transition-colors">
-                      <td className="px-6 py-4">
-                        <div className="font-semibold text-white">{meeting.title}</div>
-                        <div className="text-xs text-nexus-muted mt-0.5">#{meeting.roomCode}</div>
+                    <tr key={meeting.id} className="hover:bg-[var(--surface-2)] transition-colors">
+                      <td className="px-5 py-4">
+                        <div className="font-medium text-[14px] text-[var(--ink-primary)]">{meeting.title}</div>
+                        <div className="text-[12px] font-mono text-[var(--ink-muted)] mt-0.5">
+                          #{meeting.roomCode}
+                        </div>
                       </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-lg text-xs font-bold border inline-flex items-center gap-1.5 ${statusBadge(meeting.status)}`}>
-                          {isLive && <span className="w-1.5 h-1.5 rounded-full bg-nexus-success animate-pulse" />}
-                          {meeting.status.toUpperCase()}
+                      <td className="px-5 py-4">
+                        <Badge tone={STATUS_TONE[meeting.status] || 'neutral'}>
+                          {meeting.status}
+                        </Badge>
+                      </td>
+                      <td className="px-5 py-4 text-[13px] font-mono text-[var(--ink-muted)] tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 mr-3">
+                          <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                          {date.toLocaleDateString([], { month: 'short', day: 'numeric' })}
                         </span>
-                      </td>
-                      <td className="px-6 py-4 hidden md:table-cell">
-                        <div className="text-sm flex items-center gap-1.5 text-nexus-muted">
-                          <Calendar className="w-3.5 h-3.5" />
-                          {date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                          <Clock className="w-3.5 h-3.5 ml-2" />
+                        <span className="inline-flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                           {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 hidden lg:table-cell">
-                        <div className="flex items-center gap-1.5 text-sm text-nexus-muted">
-                          <Clock className="w-3.5 h-3.5" />
-                          {meeting.scheduledDurationMins || 60}m
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`text-xs font-medium px-2 py-1 rounded-md ${meeting._isHost ? 'bg-nexus-primary/10 text-nexus-primary' : 'bg-nexus-accent/10 text-nexus-accent'}`}>
-                          {meeting._isHost ? 'Host' : 'Invited'}
                         </span>
                       </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {isEnded && (
-                            <Button
-                              variant="secondary"
-                              onClick={() => navigate(`/meeting/${meeting.id}/summary`)}
-                              className="text-xs py-1.5 px-3 bg-white/5 hover:bg-white/10 text-white"
-                            >
-                              View Debrief
-                            </Button>
-                          )}
-
-                          {isExpired && (
-                            <span className="text-xs text-nexus-muted/60 italic px-2 py-1 bg-white/5 rounded-md">
-                              Expired
-                            </span>
-                          )}
-
-                          {isCancelled && (
-                            <span className="text-xs text-nexus-danger/60 italic px-2 py-1 bg-nexus-danger/10 rounded-md">
-                              Cancelled
-                            </span>
-                          )}
-
-                          {isLive && (
-                            <Button
-                              variant="primary"
-                              onClick={() => navigate(`/lobby/${meeting.roomCode}`)}
-                              className="text-xs py-1.5 px-3.5 bg-nexus-success text-black hover:bg-green-400 font-semibold shadow-sm"
-                            >
-                              Join Now
-                            </Button>
-                          )}
-
-                          {isScheduled && (
-                            <>
-                              {!meeting._isHost && meeting.myStatus === 'pending' && (
-                                <>
-                                  <Button
-                                    variant="secondary"
-                                    onClick={() => handleRespondInvite(meeting.id, 'accepted')}
-                                    className="text-xs py-1 px-2.5 bg-nexus-success/15 text-nexus-success hover:bg-nexus-success/25"
-                                  >
-                                    Accept
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    onClick={() => handleRespondInvite(meeting.id, 'declined')}
-                                    className="text-xs py-1 px-2.5 bg-nexus-danger/10 text-nexus-danger hover:bg-nexus-danger/20"
-                                  >
-                                    Decline
-                                  </Button>
-                                </>
-                              )}
-                              {(!meeting._isHost && meeting.myStatus === 'declined') ? (
-                                <span className="text-xs text-nexus-muted italic px-2 py-1">Declined</span>
-                              ) : (
-                                <Button
-                                  variant="ghost"
-                                  onClick={() => navigate(`/lobby/${meeting.roomCode}`)}
-                                  className="text-xs py-1.5 px-3 bg-white/5 hover:bg-white/10 text-white"
-                                >
-                                  Enter Lobby
-                                </Button>
-                              )}
-                              {meeting._isHost && (
-                                <button
-                                  onClick={() => handleCancelMeeting(meeting.id)}
-                                  className="p-1.5 text-nexus-muted hover:text-nexus-danger hover:bg-nexus-danger/10 rounded-lg transition-colors"
-                                  title="Cancel Meeting"
-                                >
-                                  <XCircle className="w-4 h-4" />
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
+                      <td className="px-5 py-4 text-[13px] font-mono text-[var(--ink-muted)] tabular-nums">
+                        {meeting.scheduledDurationMins || 60}m
                       </td>
+                      <td className="px-5 py-4">
+                        <Badge tone="neutral">{meeting._isHost ? 'Host' : 'Invited'}</Badge>
+                      </td>
+                      <td className="px-5 py-4 text-right">{renderActions(meeting)}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </>
+      )}
 
-      {/* Pagination Controls */}
       {(page > 1 || hasMore) && (
-        <div className="flex items-center justify-end gap-3 mt-4">
-          <Button
-            variant="secondary"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="text-xs py-1.5 px-3"
-          >
+        <div className="flex items-center justify-end gap-3">
+          <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
             Previous
           </Button>
-          <span className="text-xs text-nexus-muted font-mono">Page {page}</span>
-          <Button
-            variant="secondary"
-            disabled={!hasMore}
-            onClick={() => setPage((p) => p + 1)}
-            className="text-xs py-1.5 px-3"
-          >
+          <span className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums">Page {page}</span>
+          <Button variant="secondary" disabled={!hasMore} onClick={() => setPage((p) => p + 1)}>
             Next
           </Button>
         </div>
       )}
-    </motion.div>
+
+      {/* Accessible Cancel Meeting Dialog */}
+      <Modal
+        isOpen={Boolean(cancelTarget)}
+        onClose={() => !isCancelling && setCancelTarget(null)}
+        title="Cancel scheduled meeting?"
+      >
+        <p className="text-[14px] text-[var(--ink-muted)] mb-6 leading-relaxed">
+          Cancel <strong className="text-[var(--ink-primary)]">{cancelTarget?.title}</strong> (#{cancelTarget?.roomCode})? Invited attendees will no longer be able to launch the room.
+        </p>
+        <div className="flex justify-end gap-3">
+          <Button variant="secondary" onClick={() => setCancelTarget(null)} disabled={isCancelling}>
+            Keep meeting
+          </Button>
+          <Button variant="danger" isLoading={isCancelling} onClick={() => void confirmCancelMeeting()}>
+            Cancel meeting
+          </Button>
+        </div>
+      </Modal>
+    </div>
   );
 };
 

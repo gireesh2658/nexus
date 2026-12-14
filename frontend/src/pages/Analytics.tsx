@@ -1,10 +1,13 @@
-import { useEffect, useState, useCallback } from 'react';
-import { motion } from 'framer-motion';
-import { BarChart2, TrendingUp, Users, Calendar, Activity, RefreshCw, AlertTriangle } from 'lucide-react';
+import { useEffect, useState, useCallback, useId } from 'react';
+import { RefreshCw, AlertTriangle, Table } from 'lucide-react';
 import { meetingService } from '../services/meetingService';
 import { useAuthStore } from '../store/authStore';
 import type { Meeting } from '../types';
 import toast from 'react-hot-toast';
+import { Button } from '../components/ui/Button';
+import { Badge } from '../components/ui/Badge';
+import { EmptyState, ErrorBanner, Skeleton } from '../components/ui/States';
+import { getAttentionBand, summarizeTimelineBuckets } from '../utils/telemetryBands';
 
 interface TimelinePoint {
   bucket: string;
@@ -35,71 +38,91 @@ interface MeetingAnalyticsPayload {
   participants?: ParticipantStat[];
 }
 
+const BAND_BAR_COLOR: Record<string, string> = {
+  attentive: 'var(--status-success)',
+  drifting: 'var(--status-warning)',
+  away: 'var(--status-danger)',
+  paused: 'var(--ink-muted)',
+};
+
 const Analytics = () => {
   const token = useAuthStore((state) => state.token);
+  const selectId = useId();
+
   const [metrics, setMetrics] = useState({ total: 0, upcoming: 0, active: 0, history: 0 });
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [selectedMeetingId, setSelectedMeetingId] = useState<string>('');
   const [analyticsData, setAnalyticsData] = useState<MeetingAnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingChart, setLoadingChart] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [showTableView, setShowTableView] = useState(false);
 
-  const fetchAnalyticsForMeeting = useCallback(async (meetingId: string) => {
-    if (!meetingId || !token) return;
-    setLoadingChart(true);
-    try {
-      const baseUrl = import.meta.env.VITE_ANALYSIS_URL || '';
-      const res = await fetch(`${baseUrl}/api/analytics/meeting/${meetingId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setAnalyticsData(json);
-      } else {
+  const fetchAnalyticsForMeeting = useCallback(
+    async (meetingId: string) => {
+      if (!meetingId || !token) return;
+      setLoadingChart(true);
+      try {
+        const baseUrl = import.meta.env.VITE_ANALYSIS_URL || '';
+        const res = await fetch(`${baseUrl}/api/analytics/meeting/${meetingId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const json = (await res.json()) as MeetingAnalyticsPayload;
+          setAnalyticsData(json);
+        } else {
+          setAnalyticsData(null);
+        }
+      } catch {
         setAnalyticsData(null);
+      } finally {
+        setLoadingChart(false);
       }
-    } catch {
-      setAnalyticsData(null);
-    } finally {
-      setLoadingChart(false);
-    }
-  }, [token]);
+    },
+    [token]
+  );
 
-  const fetchMetrics = useCallback(async (isManual = false) => {
-    if (isManual) setIsRefreshing(true);
-    try {
-      const data = await meetingService.getMyMeetings('all');
-      const total = (data.total?.hosted || 0) + (data.total?.invited || 0);
-      setMetrics({
-        total,
-        upcoming: data.total?.upcoming || 0,
-        active: data.total?.active || 0,
-        history: data.total?.history || 0,
-      });
+  const fetchMetrics = useCallback(
+    async (isManual = false) => {
+      if (isManual) setIsRefreshing(true);
+      setLoadError(null);
+      try {
+        const data = await meetingService.getMyMeetings('all');
+        const total = (data.total?.hosted || 0) + (data.total?.invited || 0);
+        setMetrics({
+          total,
+          upcoming: data.total?.upcoming || 0,
+          active: data.total?.active || 0,
+          history: data.total?.history || 0,
+        });
 
-      const merged = [...(data.active || []), ...(data.history || [])];
-      const uniqueMap = new Map<string, Meeting>();
-      merged.forEach((m) => uniqueMap.set(m.id, m));
-      const candidates = Array.from(uniqueMap.values()).filter((m) => m.analyticsEnabled !== false);
-      setMeetings(candidates);
+        const merged = [...(data.active || []), ...(data.history || [])];
+        const uniqueMap = new Map<string, Meeting>();
+        merged.forEach((m) => uniqueMap.set(m.id, m));
+        const candidates = Array.from(uniqueMap.values()).filter((m) => m.analyticsEnabled !== false);
+        setMeetings(candidates);
 
-      if (candidates.length > 0) {
-        const nextId = selectedMeetingId || candidates[0].id;
-        setSelectedMeetingId(nextId);
-        await fetchAnalyticsForMeeting(nextId);
+        if (candidates.length > 0) {
+          const nextId = selectedMeetingId || candidates[0].id;
+          setSelectedMeetingId(nextId);
+          await fetchAnalyticsForMeeting(nextId);
+        }
+        if (isManual) toast.success('Analytics refreshed');
+      } catch {
+        setLoadError('Failed to retrieve analytics telemetry from server.');
+      } finally {
+        setLoading(false);
+        if (isManual) setIsRefreshing(false);
       }
-      if (isManual) toast.success('Analytics refreshed');
-    } catch {
-      toast.error('Failed to load analytics metrics');
-    } finally {
-      setLoading(false);
-      if (isManual) setIsRefreshing(false);
-    }
-  }, [fetchAnalyticsForMeeting, selectedMeetingId]);
+    },
+    [fetchAnalyticsForMeeting, selectedMeetingId]
+  );
 
   useEffect(() => {
-    const timer = setTimeout(() => { void fetchMetrics(); }, 0);
+    const timer = setTimeout(() => {
+      void fetchMetrics();
+    }, 0);
     return () => clearTimeout(timer);
   }, [fetchMetrics]);
 
@@ -108,147 +131,236 @@ const Analytics = () => {
     await fetchAnalyticsForMeeting(id);
   };
 
-  const stats = [
-    { label: 'Total Meetings', value: loading ? '--' : metrics.total.toString(), icon: <BarChart2 className="w-5 h-5" />, color: 'text-nexus-primary' },
-    { label: 'Upcoming Scheduled', value: loading ? '--' : metrics.upcoming.toString(), icon: <Calendar className="w-5 h-5" />, color: 'text-nexus-cyan' },
-    { label: 'Active Live', value: loading ? '--' : metrics.active.toString(), icon: <Activity className="w-5 h-5" />, color: 'text-nexus-success' },
-    { label: 'Completed Debriefs', value: loading ? '--' : metrics.history.toString(), icon: <TrendingUp className="w-5 h-5" />, color: 'text-nexus-warning' },
-  ];
+  const timelineSummary = summarizeTimelineBuckets(analyticsData?.timeline || []);
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="w-full">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+    <div className="w-full flex flex-col gap-6">
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 pb-6 border-b border-[var(--border-hairline)]">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Analytics & Intelligence</h1>
-          <p className="text-nexus-muted mt-1">Real-time metrics and AI debrief insights across your meetings.</p>
+          <p className="text-[12px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1">
+            TimescaleDB telemetry estimates
+          </p>
+          <h1 className="text-[clamp(1.5rem,1.3vw+1rem,2rem)] font-semibold tracking-[-0.025em]">
+            Attention &amp; Session Analytics
+          </h1>
+          <p className="text-[13px] font-mono text-[var(--ink-muted)] tabular-nums mt-1">
+            {loading ? 'Loading inventory...' : `${metrics.total} total · ${metrics.active} active · ${metrics.upcoming} upcoming · ${metrics.history} ended`}
+          </p>
         </div>
-        <div className="flex items-center gap-3">
+
+        <div className="flex flex-wrap items-center gap-2.5 w-full min-w-0 lg:w-auto">
           {meetings.length > 0 && (
-            <select
-              value={selectedMeetingId}
-              onChange={(e) => handleMeetingSelect(e.target.value)}
-              className="bg-black/40 border border-nexus-border rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-nexus-primary"
-            >
-              {meetings.map((m) => (
-                <option key={m.id} value={m.id}>{m.title} ({m.status})</option>
-              ))}
-            </select>
-          )}
-          <button
-            onClick={() => fetchMetrics(true)}
-            disabled={isRefreshing}
-            className="flex items-center gap-2 px-3 py-1.5 text-xs text-nexus-muted hover:text-white bg-white/5 hover:bg-white/10 rounded-lg border border-white/5 transition-all"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {stats.map((stat, idx) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: idx * 0.1 }}
-            className="glass-panel p-6 rounded-2xl border border-white/5"
-          >
-            <div className={`w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center mb-3 ${stat.color}`}>
-              {stat.icon}
+            <div className="flex items-center gap-2 w-full sm:w-auto min-w-0 flex-1 sm:flex-initial">
+              <label htmlFor={selectId} className="text-[12px] font-mono text-[var(--ink-muted)] shrink-0">
+                Session:
+              </label>
+              <select
+                id={selectId}
+                value={selectedMeetingId}
+                onChange={(e) => void handleMeetingSelect(e.target.value)}
+                className="min-h-[44px] min-w-0 w-full sm:w-64 bg-[var(--surface-1)] border border-[var(--border-control)] rounded-sm px-3 text-[13px] text-[var(--ink-primary)] truncate"
+              >
+                {meetings.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.title} ({m.status})
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="text-3xl font-bold font-mono mb-1">{stat.value}</div>
-            <div className="text-sm text-nexus-muted">{stat.label}</div>
-          </motion.div>
-        ))}
-      </div>
+          )}
 
-      {/* Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Focus Trends */}
-        <div className="glass-panel p-6 rounded-2xl border border-white/5">
-          <h3 className="text-lg font-bold flex items-center gap-2 mb-4">
-            <Activity className="w-5 h-5 text-nexus-primary" /> Focus Score Timeline (30s Buckets)
-          </h3>
+          <Button type="button" variant="secondary" onClick={() => void fetchMetrics(true)} disabled={isRefreshing}>
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </div>
+      </header>
+
+      {loadError && (
+        <ErrorBanner
+          title="Analytics request failed"
+          message={loadError}
+          onRetry={() => void fetchMetrics(true)}
+        />
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Main Attention Trend Timeline (8 Cols) */}
+        <section
+          aria-labelledby="timeline-chart-heading"
+          className="lg:col-span-8 p-5 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="timeline-chart-heading" className="text-[16px] font-semibold text-[var(--ink-primary)]">
+                30-Second Attention Trend (Estimate)
+              </h2>
+              <p className="text-[12px] font-mono text-[var(--ink-muted)] tabular-nums mt-0.5">
+                {timelineSummary.totalIntervals} intervals · {timelineSummary.totalSamples} consented samples
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Badge tone={timelineSummary.overallBand.tone}>
+                {timelineSummary.overallBand.shortLabel}
+              </Badge>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setShowTableView((v) => !v)}
+                aria-pressed={showTableView}
+              >
+                <Table className="w-4 h-4" aria-hidden="true" />
+                <span>{showTableView ? 'Chart view' : 'Data table'}</span>
+              </Button>
+            </div>
+          </div>
+
           {loadingChart ? (
-            <div className="h-52 flex items-center justify-center text-nexus-muted text-sm">Loading focus timeline...</div>
-          ) : analyticsData && analyticsData.timeline.length > 0 ? (
-            <div className="h-52 flex flex-col justify-end gap-2 pt-4">
-              <div className="flex items-end gap-1.5 h-40 border-b border-white/10 pb-2 px-1">
-                {analyticsData.timeline.map((pt, idx) => {
-                  const pct = Math.max(4, Math.min(100, Math.round(Number(pt.avg_score) || 0)));
-                  const barColor = pct >= 70 ? 'bg-nexus-primary' : pct >= 45 ? 'bg-nexus-warning' : 'bg-nexus-danger';
-                  return (
-                    <div
-                      key={idx}
-                      className="flex-1 flex flex-col items-center justify-end h-full group relative"
-                      title={`${new Date(pt.bucket).toLocaleTimeString()} — Avg ${pct}% (${pt.sample_count} samples)`}
-                    >
-                      <div className={`w-full max-w-[24px] ${barColor} rounded-t transition-all`} style={{ height: `${pct}%` }} />
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex justify-between text-[11px] text-nexus-muted font-mono">
-                <span>{new Date(analyticsData.timeline[0].bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                <span>{analyticsData.timeline.length} intervals</span>
-                <span>{new Date(analyticsData.timeline[analyticsData.timeline.length - 1].bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-              </div>
+            <Skeleton className="h-56 w-full" />
+          ) : timelineSummary.totalIntervals === 0 ? (
+            <EmptyState
+              title="No telemetry samples for this session"
+              description="Consented focus estimates appear once participants spend at least 30 seconds in a meeting with Focus Detection enabled."
+            />
+          ) : showTableView ? (
+            <div className="overflow-x-auto max-h-64 rounded-sm border border-[var(--border-hairline)]">
+              <table className="w-full text-left text-[12px] font-mono border-collapse">
+                <thead>
+                  <tr className="border-b border-[var(--border-hairline)] bg-[var(--surface-2)] text-[var(--ink-muted)]">
+                    <th className="p-2.5">Interval</th>
+                    <th className="p-2.5">Estimated Band</th>
+                    <th className="p-2.5">Samples</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-hairline)] tabular-nums">
+                  {timelineSummary.bars.map((bar, idx) => (
+                    <tr key={idx}>
+                      <td className="p-2.5 text-[var(--ink-primary)]">
+                        {new Date(bar.bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      </td>
+                      <td className="p-2.5">
+                        <Badge tone={bar.band.tone}>{bar.band.label}</Badge>
+                      </td>
+                      <td className="p-2.5 text-[var(--ink-muted)]">{bar.sampleCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : (
-            <div className="h-52 flex items-center justify-center border border-dashed border-white/10 rounded-xl p-6 text-center">
-              <p className="text-nexus-muted text-sm">No telemetry samples recorded yet for this meeting.</p>
+            <div className="flex flex-col gap-2 pt-2">
+              <div
+                className="flex items-end gap-1.5 h-48 border-b border-[var(--border-hairline)] pb-2 px-1"
+                role="img"
+                aria-label={`Timeline chart showing ${timelineSummary.totalIntervals} intervals averaging ${timelineSummary.overallBand.shortLabel}`}
+              >
+                {timelineSummary.bars.map((bar, idx) => (
+                  <div
+                    key={idx}
+                    className="flex-1 flex flex-col items-center justify-end h-full"
+                    title={`${new Date(bar.bucket).toLocaleTimeString()} · ${bar.band.label} (${bar.sampleCount} samples)`}
+                  >
+                    <div
+                      className="w-full max-w-[20px] rounded-t-xs transition-[height] duration-[240ms]"
+                      style={{
+                        height: `${bar.heightPct}%`,
+                        backgroundColor: BAND_BAR_COLOR[bar.band.key],
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] font-mono tabular-nums">
+                <span>
+                  {new Date(timelineSummary.bars[0].bucket).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+                <span>{timelineSummary.totalIntervals} intervals</span>
+                <span>
+                  {new Date(
+                    timelineSummary.bars[timelineSummary.bars.length - 1].bucket
+                  ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </div>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Low Engagement & Per-Participant Breakdown */}
-        <div className="glass-panel p-6 rounded-2xl border border-white/5">
-          <h3 className="text-lg font-bold flex items-center gap-2 mb-4">
-            <Users className="w-5 h-5 text-nexus-cyan" /> Participation & Dip Segments
-          </h3>
+        {/* Right 4 Columns: Coarse Participant Estimate Bands & Dip Windows */}
+        <section
+          aria-labelledby="segments-heading"
+          className="lg:col-span-4 p-5 rounded-md bg-[var(--surface-1)] border border-[var(--border-hairline)] flex flex-col gap-4"
+        >
+          <h2 id="segments-heading" className="text-[16px] font-semibold text-[var(--ink-primary)]">
+            Participation &amp; Dip Windows
+          </h2>
+
           {loadingChart ? (
-            <div className="h-52 flex items-center justify-center text-nexus-muted text-sm">Loading breakdown...</div>
-          ) : analyticsData && (analyticsData.participants?.length || analyticsData.low_engagement_segments.length) ? (
-            <div className="space-y-4 max-h-52 overflow-y-auto pr-1">
+            <Skeleton className="h-56 w-full" />
+          ) : analyticsData &&
+            (analyticsData.participants?.length || analyticsData.low_engagement_segments.length) ? (
+            <div className="flex flex-col gap-5">
               {analyticsData.participants && analyticsData.participants.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs uppercase tracking-wider text-nexus-muted font-semibold">Participant Focus Averages (Host View)</p>
-                  {analyticsData.participants.map((p) => (
-                    <div key={p.participant_id} className="flex items-center justify-between p-2.5 rounded-lg bg-white/5 border border-white/5 text-xs">
-                      <span className="font-medium text-white">@{p.participant_id}</span>
-                      <div className="flex items-center gap-3 font-mono">
-                        <span className="text-nexus-cyan">{Math.round(Number(p.avg_score) || 0)}% avg</span>
-                        <span className="text-nexus-muted">{p.total_events} samples</span>
+                <div className="flex flex-col gap-2">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                    Host visibility (coarse estimate bands)
+                  </p>
+                  {analyticsData.participants.map((p) => {
+                    const pBand = getAttentionBand(Number(p.avg_score));
+                    return (
+                      <div
+                        key={p.participant_id}
+                        className="p-2.5 rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium text-[var(--ink-primary)] truncate">
+                            @{p.participant_id}
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums">
+                            {p.total_events} samples
+                          </div>
+                        </div>
+                        <Badge tone={pBand.tone}>{pBand.shortLabel}</Badge>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
               {analyticsData.low_engagement_segments.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs uppercase tracking-wider text-nexus-muted font-semibold flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 text-nexus-warning" /> Lowest-Engagement 2m Windows
+                <div className="flex flex-col gap-2">
+                  <p className="text-[11px] font-mono uppercase tracking-[0.05em] text-[var(--ink-muted)] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-[var(--status-warning)]" aria-hidden="true" />
+                    Lowest 2-minute windows
                   </p>
-                  {analyticsData.low_engagement_segments.map((seg, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-white/5 text-xs font-mono">
-                      <span className="text-nexus-muted">{new Date(seg.segment).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span className="text-nexus-warning font-semibold">{Math.round(Number(seg.avg_score) || 0)}%</span>
-                    </div>
-                  ))}
+                  {analyticsData.low_engagement_segments.map((seg, idx) => {
+                    const segBand = getAttentionBand(Number(seg.avg_score));
+                    return (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-sm bg-[var(--surface-2)] border border-[var(--border-hairline)] flex items-center justify-between text-[12px] font-mono tabular-nums"
+                      >
+                        <span className="text-[var(--ink-primary)]">
+                          {new Date(seg.segment).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                        <Badge tone={segBand.tone}>{segBand.shortLabel}</Badge>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
           ) : (
-            <div className="h-52 flex items-center justify-center border border-dashed border-white/10 rounded-xl p-6 text-center">
-              <p className="text-nexus-muted text-sm">Select an active or completed AI meeting above to inspect engagement metrics.</p>
-            </div>
+            <p className="text-[13px] text-[var(--ink-muted)] py-6">
+              Select a completed or active session above to inspect anonymized dip windows and estimate bands.
+            </p>
           )}
-        </div>
+        </section>
       </div>
-    </motion.div>
+    </div>
   );
 };
 
