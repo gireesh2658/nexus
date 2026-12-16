@@ -91,7 +91,7 @@ export const register = async (req: AuthRequest, res: Response): Promise<void> =
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    const avatarColors = ['#6C5CE7', '#A855F7', '#00D2FF', '#3A7BD5', '#00E676', '#FFD600', '#FF5252', '#1A56DB', '#8B5CF6', '#EC4899'];
+    const avatarColors = ['#1F2427', '#333C40', '#535E63', '#08598F', '#056536', '#785310', '#A3212D'];
     const avatarColor = avatarColors[Math.floor(Math.random() * avatarColors.length)];
 
     const user = await prisma.user.create({

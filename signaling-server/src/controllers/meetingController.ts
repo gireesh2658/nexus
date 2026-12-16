@@ -430,9 +430,11 @@ export const giveConsent = async (req: AuthRequest, res: Response): Promise<void
       return;
     }
 
+    const consentGiven = typeof req.body?.consentGiven === 'boolean' ? req.body.consentGiven : true;
+
     const updated = await prisma.participant.update({
       where: { id: participant.id },
-      data: { consentGiven: true, consentTimestamp: new Date() }
+      data: { consentGiven, consentTimestamp: consentGiven ? new Date() : null }
     });
 
     res.json({ participant: updated });
