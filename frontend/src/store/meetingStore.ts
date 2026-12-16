@@ -36,6 +36,14 @@ export interface TranscriptLine {
   timestamp: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  timestamp: string;
+}
+
 interface MeetingState {
   currentMeeting: Meeting | null;
   activeParticipants: Record<string, PeerParticipant>;
@@ -43,6 +51,7 @@ interface MeetingState {
   roomScores: Record<string, number>;
   localTelemetry: LocalTelemetrySnapshot | null;
   liveTranscript: TranscriptLine[];
+  chatMessages: ChatMessage[];
   isMicMuted: boolean;
   isCameraOff: boolean;
   liveSubtitles: Record<string, string>;
@@ -60,6 +69,7 @@ interface MeetingState {
   updateScores: (scores: Record<string, number>) => void;
   setLocalTelemetry: (snapshot: LocalTelemetrySnapshot) => void;
   appendTranscriptLine: (line: TranscriptLine) => void;
+  appendChatMessage: (msg: ChatMessage) => void;
   toggleMic: () => void;
   toggleCamera: () => void;
   setLiveSubtitle: (userId: string, text: string) => void;
@@ -77,6 +87,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
   roomScores: {},
   localTelemetry: null,
   liveTranscript: [],
+  chatMessages: [],
   isMicMuted: false,
   isCameraOff: false,
   liveSubtitles: {},
@@ -157,6 +168,11 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     return { liveTranscript: [...filtered, line].slice(-200) };
   }),
 
+  appendChatMessage: (msg) => set((state) => {
+    if (state.chatMessages.some((m) => m.id === msg.id)) return state;
+    return { chatMessages: [...state.chatMessages, msg].slice(-200) };
+  }),
+
   toggleMic: () => set((state) => ({ isMicMuted: !state.isMicMuted })),
   toggleCamera: () => set((state) => ({ isCameraOff: !state.isCameraOff })),
 
@@ -177,6 +193,7 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     roomScores: {},
     localTelemetry: null,
     liveTranscript: [],
+    chatMessages: [],
     liveSubtitles: {},
     isMicMuted: false,
     isCameraOff: false,

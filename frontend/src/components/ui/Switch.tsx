@@ -31,16 +31,18 @@ export const Switch: React.FC<SwitchProps> = ({
           </p>
         )}
       </div>
-      <div className="min-w-[44px] min-h-[44px] flex items-center justify-end shrink-0">
-        <button
-          id={id}
-          data-testid={testId}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          disabled={disabled}
-          onClick={() => onChange(!checked)}
-          className={`relative w-12 h-7 rounded-sm border transition-[background-color,border-color] duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)] flex items-center px-1 disabled:opacity-50 disabled:cursor-not-allowed ${
+      <button
+        id={id}
+        data-testid={testId}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className="min-w-[48px] min-h-[44px] flex items-center justify-end shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-transparent border-0 p-0"
+      >
+        <span
+          className={`relative w-12 h-7 rounded-sm border transition-[background-color,border-color] duration-[160ms] ease-[cubic-bezier(0.2,0,0,1)] flex items-center px-1 ${
             checked
               ? 'bg-[var(--cta-bg)] border-[var(--cta-bg)]'
               : 'bg-[var(--surface-2)] border-[var(--border-control)]'
@@ -53,15 +55,9 @@ export const Switch: React.FC<SwitchProps> = ({
                 : 'translate-x-0 bg-[var(--ink-muted)]'
             }`}
           />
-          {checked && (
-            <span
-              className="sr-only"
-            >
-              Enabled
-            </span>
-          )}
-        </button>
-      </div>
+          {checked && <span className="sr-only">Enabled</span>}
+        </span>
+      </button>
     </div>
   );
 };

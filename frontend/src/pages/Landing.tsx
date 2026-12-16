@@ -56,18 +56,18 @@ const Landing: React.FC = () => {
     <div className="min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col">
       {/* Top Bar */}
       <header className="w-full border-b border-[var(--border-hairline)] bg-[var(--surface-canvas)]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <Link to="/" className="inline-flex items-center gap-2.5 min-h-[44px] pr-2 shrink-0">
-            <NexusMark className="w-6 h-6 text-[var(--ink-primary)]" />
-            <span className="text-[16px] font-semibold tracking-[-0.02em]">Nexus</span>
+        <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
+          <Link to="/" className="inline-flex items-center gap-2 min-h-[44px] pr-1 sm:pr-2 shrink-0">
+            <NexusMark className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--ink-primary)]" />
+            <span className="text-[15px] sm:text-[16px] font-semibold tracking-[-0.02em]">Nexus</span>
           </Link>
 
-          <nav aria-label="Primary header actions" className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <nav aria-label="Primary header actions" className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="min-w-[44px] min-h-[44px] px-2.5 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] inline-flex items-center justify-center transition-colors duration-[90ms]"
+              className="min-w-[44px] min-h-[44px] px-2 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] inline-flex items-center justify-center transition-colors duration-[90ms]"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4" aria-hidden="true" />
@@ -79,7 +79,7 @@ const Landing: React.FC = () => {
             {isAuthenticated ? (
               <Link
                 to="/dashboard"
-                className="min-h-[44px] px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+                className="min-h-[44px] px-3 sm:px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[13px] sm:text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
               >
                 Open workspace
               </Link>
@@ -87,13 +87,13 @@ const Landing: React.FC = () => {
               <>
                 <Link
                   to="/login"
-                  className="min-h-[44px] px-3 sm:px-4 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+                  className="min-h-[44px] px-2.5 sm:px-4 rounded-sm border border-[var(--border-control)] bg-[var(--surface-1)] hover:bg-[var(--surface-2)] text-[var(--ink-primary)] text-[13px] sm:text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
                 >
                   Log in
                 </Link>
                 <Link
                   to="/register"
-                  className="min-h-[44px] px-3.5 sm:px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
+                  className="min-h-[44px] px-2.5 sm:px-4 rounded-sm bg-[var(--cta-bg)] text-[var(--cta-ink)] hover:bg-[var(--cta-bg-hover)] text-[13px] sm:text-[14px] font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors duration-[90ms]"
                 >
                   Create account
                 </Link>

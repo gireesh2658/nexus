@@ -49,8 +49,8 @@ export const meetingService = {
     return res.data;
   },
 
-  giveConsent: async (id: string): Promise<{ participant: Participant }> => {
-    const res = await api.post(`/meetings/${id}/consent`);
+  giveConsent: async (id: string, consentGiven = true): Promise<{ participant: Participant }> => {
+    const res = await api.post(`/meetings/${id}/consent`, { consentGiven });
     return res.data;
   }
 };

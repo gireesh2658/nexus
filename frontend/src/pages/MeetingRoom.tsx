@@ -271,11 +271,29 @@ const MeetingRoom = () => {
           />
         </motion.div>
         <style>{`
-          .nexus-prejoin .lk-prejoin { background: transparent !important; color: var(--ink-primary) !important; }
-          .nexus-prejoin .lk-video-container { border-radius: 10px !important; overflow: hidden; border: 1px solid var(--border-control); background: var(--surface-2) !important; }
-          .nexus-prejoin .lk-button { background: var(--cta-bg) !important; color: var(--cta-ink) !important; border-radius: 4px !important; border: none !important; font-weight: 500 !important; min-height: 44px !important; }
+          .nexus-prejoin .lk-prejoin { background: transparent !important; color: var(--ink-primary) !important; padding: 0 !important; }
+          .nexus-prejoin .lk-video-container { border-radius: 8px !important; overflow: hidden; border: 1px solid var(--border-control); background: var(--surface-2) !important; }
+          .nexus-prejoin .lk-button-group { display: inline-flex; flex-wrap: nowrap; }
+          .nexus-prejoin .lk-button-group .lk-button,
+          .nexus-prejoin .lk-device-menu > button {
+            background: var(--surface-2) !important;
+            color: var(--ink-primary) !important;
+            border: 1px solid var(--border-control) !important;
+            border-radius: 4px !important;
+            font-weight: 500 !important;
+            min-height: 44px !important;
+          }
           .nexus-prejoin .lk-form-control { background: var(--surface-2) !important; border: 1px solid var(--border-control) !important; border-radius: 4px !important; color: var(--ink-primary) !important; min-height: 44px !important; }
-          .nexus-prejoin .lk-device-menu > button { background: var(--surface-2) !important; border: 1px solid var(--border-control) !important; border-radius: 4px !important; color: var(--ink-primary) !important; min-height: 44px !important; }
+          .nexus-prejoin .lk-username-container { align-items: stretch; gap: 0.75rem; }
+          .nexus-prejoin .lk-join-button {
+            background: var(--cta-bg) !important;
+            color: var(--cta-ink) !important;
+            border: 1px solid transparent !important;
+            border-radius: 4px !important;
+            font-weight: 600 !important;
+            min-height: 44px !important;
+            padding: 0 1.25rem !important;
+          }
         `}</style>
       </div>
     );
@@ -350,7 +368,7 @@ const MeetingRoom = () => {
             type="button"
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="min-w-[36px] min-h-[36px] px-2 rounded-sm border border-[var(--border-hairline)] hover:bg-[var(--surface-2)] inline-flex items-center justify-center"
+            className="min-w-[44px] min-h-[44px] px-2 rounded-sm border border-[var(--border-hairline)] hover:bg-[var(--surface-2)] inline-flex items-center justify-center"
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -358,7 +376,8 @@ const MeetingRoom = () => {
       </header>
 
       {/* Main Call Stage + Optional Right Drawer */}
-      <div className="flex-1 min-h-0 flex flex-col md:flex-row relative overflow-hidden">
+      <main className="flex-1 min-h-0 flex flex-col md:flex-row relative overflow-hidden">
+        <h1 className="sr-only">Live meeting room {id}</h1>
         <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {isWhiteboardStage ? (
             <>
@@ -382,7 +401,7 @@ const MeetingRoom = () => {
             {renderDrawerContent()}
           </motion.aside>
         )}
-      </div>
+      </main>
 
       <ClosedCaptions />
       <TelemetryTracker />

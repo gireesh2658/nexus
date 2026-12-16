@@ -161,7 +161,7 @@ const MeetingLobby = () => {
     try {
       const store = useMeetingStore.getState();
       if (withAnalyticsConsent && meeting.analyticsEnabled) {
-        await meetingService.giveConsent(meeting.id);
+        await meetingService.giveConsent(meeting.id, true);
         // Persist user's per-purpose preferences cleanly so backend egress honors captions toggle too
         try {
           const updated = await api.patch('/auth/profile', {
@@ -177,6 +177,10 @@ const MeetingLobby = () => {
         store.setConsentGiven(telemetryOptIn);
         store.setSessionAiPrefs({ telemetry: telemetryOptIn, captions: captionsOptIn });
       } else {
+        // Explicitly clear room consent when entering without analytics so server egress stands down
+        if (meeting.analyticsEnabled) {
+          await meetingService.giveConsent(meeting.id, false);
+        }
         store.setConsentGiven(false);
         store.setSessionAiPrefs({ telemetry: false, captions: false });
       }
@@ -426,7 +430,7 @@ const MeetingLobby = () => {
                 </Button>
 
                 <p className="text-[12px] text-[var(--ink-muted)] leading-relaxed">
-                  Entering without analytics stops your browser from sending focus estimates. Room audio transcription follows the consent state previously recorded for your attendance in this session.
+                  Entering without analytics disables focus telemetry transmission and clears server-side AI consent for your attendance in this session.
                 </p>
               </>
             ) : (

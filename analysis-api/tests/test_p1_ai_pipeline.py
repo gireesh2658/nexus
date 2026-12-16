@@ -114,6 +114,32 @@ class TestP1AIPipelineAndConsent(unittest.IsolatedAsyncioTestCase):
             }
             self.assertEqual(await get_participant_ai_consent("m1", "alice"), (True, True))
 
+    def test_vad_buffer_speech_segmentation_and_silence_flush(self):
+        import numpy as np
+        from app.ml.vad_buffer import VADBuffer
+
+        with patch("app.ml.vad_buffer._get_silero_model", return_value=None):
+            vad = VADBuffer(sample_rate=16000, silence_threshold_ms=100, energy_threshold=0.015)
+            # 1) Pure silence does not trigger speech capture
+            silence = (np.zeros(512, dtype=np.int16)).tobytes()
+            self.assertIsNone(vad.process_frame(silence))
+            self.assertFalse(vad.is_speaking)
+
+            # 2) Loud 440Hz tone triggers speaking state without flushing yet
+            t = np.arange(1024) / 16000.0
+            tone = (np.sin(2 * np.pi * 440.0 * t) * 16000).astype(np.int16).tobytes()
+            self.assertIsNone(vad.process_frame(tone))
+            self.assertTrue(vad.is_speaking)
+
+            # 3) Sustained trailing silence (4 windows * 512 samples > 100ms) flushes speech segment
+            flushed = None
+            for _ in range(5):
+                flushed = vad.process_frame(silence)
+                if flushed:
+                    break
+            self.assertIsNotNone(flushed)
+            self.assertGreater(len(flushed), 1024)
+
 
 if __name__ == "__main__":
     unittest.main()

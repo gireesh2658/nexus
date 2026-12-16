@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "tsx src/utils/focusStateMachine.test.ts && tsx src/hooks/useAudioAnalyzer.test.ts && tsx src/utils/focusMath.test.ts"
+    "test": "tsx src/utils/focusStateMachine.test.ts && tsx src/hooks/useAudioAnalyzer.test.ts && tsx src/utils/focusMath.test.ts && tsx src/utils/telemetryBands.test.ts && tsx src/utils/scheduleHelpers.test.ts && tsx src/utils/summaryHelpers.test.ts && tsx src/store/meetingStore.test.ts"
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.21",

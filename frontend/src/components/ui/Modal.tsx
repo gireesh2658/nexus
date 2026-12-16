@@ -73,7 +73,8 @@ export const Modal: React.FC<ModalProps> = ({
               y: 6,
               transition: { duration: MOTION_DURATIONS.exitBase, ease: MOTION_EASINGS.accel },
             }}
-            className={`w-full ${maxWidthClass} bg-[var(--surface-2)] border border-[var(--border-control)] shadow-matte-lg rounded-lg overflow-hidden`}
+            style={{ backgroundColor: 'var(--surface-1)' }}
+            className={`w-full ${maxWidthClass} bg-[var(--surface-1)] border border-[var(--border-control)] shadow-matte-lg rounded-lg overflow-hidden`}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)]">
               <h2 id={titleId} className="text-[18px] font-semibold text-[var(--ink-primary)] tracking-[-0.015em]">

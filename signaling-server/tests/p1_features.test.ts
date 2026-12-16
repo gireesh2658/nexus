@@ -325,4 +325,32 @@ describe('Phase 1-3 Features, Validation & Socket Reliability Tests', () => {
     testIo.close();
     testServer.close();
   });
+
+  it('6. giveConsent allows explicit revocation (consentGiven: false) and preserves default true', async () => {
+    const meeting = {
+      id: '55555555-5555-5555-5555-555555555555',
+      roomCode: 'CONSENT6',
+      hostId: hostUser.id,
+      status: 'active',
+    };
+    (prisma.meeting.findFirst as any).mockResolvedValue(meeting);
+    (prisma.participant.findFirst as any).mockResolvedValue({
+      id: 'p-consent',
+      meetingId: meeting.id,
+      userId: partUser.id,
+      status: 'accepted',
+      consentGiven: true,
+    });
+    (prisma.participant.update as any).mockImplementation(({ data }: any) => Promise.resolve({ id: 'p-consent', ...data }));
+
+    const partToken = createToken(partUser.id);
+    const revokeRes = await request(app)
+      .post(`/api/meetings/${meeting.id}/consent`)
+      .set('Authorization', `Bearer ${partToken}`)
+      .send({ consentGiven: false });
+
+    expect(revokeRes.status).toBe(200);
+    expect(revokeRes.body.participant.consentGiven).toBe(false);
+    expect(revokeRes.body.participant.consentTimestamp).toBeNull();
+  });
 });

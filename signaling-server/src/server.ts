@@ -146,9 +146,9 @@ const startServer = async () => {
   await connectDB();
   startLifecycleWorker(60000);
   server.listen(PORT, () => {
-    console.log(`\n🚀 Nexus Signaling Server running on port ${PORT}`);
-    console.log(`🔗 API: http://localhost:${PORT}/api`);
-    console.log(`🔒 CORS origins: ${ALLOWED_ORIGINS.join(', ')}\n`);
+    console.log(`\n[Nexus Signaling] Server running on port ${PORT}`);
+    console.log(`[Nexus Signaling] API: http://localhost:${PORT}/api`);
+    console.log(`[Nexus Signaling] CORS origins: ${ALLOWED_ORIGINS.join(', ')}\n`);
   });
 };
 
