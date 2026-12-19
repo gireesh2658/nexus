@@ -353,4 +353,13 @@ describe('Phase 1-3 Features, Validation & Socket Reliability Tests', () => {
     expect(revokeRes.body.participant.consentGiven).toBe(false);
     expect(revokeRes.body.participant.consentTimestamp).toBeNull();
   });
+
+  it('7. safeErrorMessage scrubs database credentials, Bearer tokens, and API keys', async () => {
+    const { safeErrorMessage } = await import('../src/utils/redactError');
+    const err = new Error('connect postgresql://nexus:SuperSecretPw@db:5432/nexus failed with Bearer eyJhbGciOiJIUzI1NiJ9.abc.def and AIzaSyFakeKeyForTesting1234567890');
+    const cleaned = safeErrorMessage(err);
+    expect(cleaned).not.toContain('SuperSecretPw');
+    expect(cleaned).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+    expect(cleaned).not.toContain('AIzaSyFakeKeyForTesting1234567890');
+  });
 });

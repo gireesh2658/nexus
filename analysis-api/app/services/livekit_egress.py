@@ -10,6 +10,7 @@ from app.ml.vad_buffer import VADBuffer
 from app.ml.transcriber import WhisperExecutor
 from app.routers.telemetry import batcher
 from app.utils.app_db import get_app_pool
+from app.utils.redact import redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,7 @@ async def stop_room_egress(room_name: str):
             await room.disconnect()
             logger.info(f"Egress Daemon disconnected from room: {room_name}")
         except Exception as e:
-            logger.warning(f"Error disconnecting egress from room {room_name}: {e}")
+            logger.warning(f"Error disconnecting egress from room {room_name}: {redact_secrets(e)}")
     active_rooms.discard(room_name)
 
 async def get_participant_ai_consent(canonical_meeting_id: str, participant_username: str) -> tuple[bool, bool]:
@@ -93,7 +94,7 @@ async def get_participant_ai_consent(canonical_meeting_id: str, participant_user
             allow_transcribe = bool(prefs.get("transcription", True))
             return allow_focus, allow_transcribe
     except Exception as e:
-        logger.warning("Failed checking consent for %s in %s: %s", participant_username, canonical_meeting_id, e)
+        logger.warning("Failed checking consent for %s in %s: %s", participant_username, canonical_meeting_id, redact_secrets(e))
         return False, False
 
 
@@ -203,7 +204,7 @@ async def handle_room_events(room_name: str):
                         end_ms = int(time.time() * 1000)
                         created_at = datetime.datetime.utcnow()
 
-                        logger.info(f"Transcribed [{pid}]: {text}")
+                        logger.debug("Persisted transcript segment for room %s (chars=%d)", room_name, len(text))
 
                         # A. Save to Postgres directly using shared pool
                         try:
@@ -217,7 +218,7 @@ async def handle_room_events(room_name: str):
                                     str(uuid.uuid4()), canonical_meeting_id, pid, text, start_ms, end_ms, created_at
                                 )
                         except Exception as e:
-                            logger.error(f"Failed to save transcription to DB: {e}")
+                            logger.error("Failed to save transcription to DB: %s", redact_secrets(e))
 
                         # B. Broadcast CC to LiveKit
                         try:
@@ -236,7 +237,7 @@ async def handle_room_events(room_name: str):
                                 )
                             )
                         except Exception as e:
-                            logger.error(f"Failed to broadcast caption to room {room_name}: {e}")
+                            logger.error("Failed to broadcast caption to room %s: %s", room_name, redact_secrets(e))
 
                 try:
                     async for audio_frame_event in stream:
@@ -252,7 +253,7 @@ async def handle_room_events(room_name: str):
                 except asyncio.CancelledError:
                     pass
                 except Exception as e:
-                    logger.error(f"Error processing audio stream for {pid}: {e}")
+                    logger.error("Error processing audio stream for %s: %s", pid, redact_secrets(e))
 
             task = asyncio.create_task(process_audio_stream(audio_stream, participant.identity))
             active_tasks.add(task)
@@ -275,7 +276,7 @@ async def handle_room_events(room_name: str):
         logger.info(f"Egress Daemon successfully joined room: {room_name}")
         
     except Exception as e:
-        logger.error(f"Failed to connect to LiveKit room {room_name}: {e}")
+        logger.error("Failed to connect to LiveKit room %s: %s", room_name, redact_secrets(e))
         room_connections.pop(room_name, None)
         active_rooms.discard(room_name)
 

@@ -11,6 +11,7 @@ import asyncpg
 from google import genai
 from google.genai import types
 from app.utils.app_db import get_app_pool as _shared_get_app_pool
+from app.utils.redact import redact_secrets
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -40,13 +41,7 @@ async def get_app_pool():
 def sanitize_error(error_message: str) -> str:
     """Ensure secrets or tokens are never exposed in persisted error messages."""
     api_key, _ = get_gemini_config()
-    sanitized = str(error_message)
-    if api_key and len(api_key) > 8:
-        sanitized = sanitized.replace(api_key, "[REDACTED_API_KEY]")
-    # Redact common credential patterns (e.g. AIza..., passwords)
-    sanitized = re.sub(r'AIza[0-9A-Za-z-_]{35}', '[REDACTED_KEY]', sanitized)
-    sanitized = re.sub(r':\/\/[^:]+:[^@]+@', '://[REDACTED_USER]:[REDACTED_PW]@', sanitized)
-    return sanitized
+    return redact_secrets(error_message, extra_secrets=[api_key] if api_key else None)
 
 def _sanitize_transcript_field(value: str) -> str:
     """Neutralize delimiter tags inside untrusted transcript text."""

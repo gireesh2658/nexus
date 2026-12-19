@@ -34,7 +34,9 @@ class SocketService {
     });
 
     this.socket.on('auth-error', async (data: { reason?: string; error: string }) => {
-      console.error('[SocketService] Auth error:', data.error);
+      if (import.meta.env.DEV) {
+        console.warn('[SocketService] Auth check:', data.reason || 'reauth');
+      }
       if (data.reason === 'token-expired') {
         const newToken = await refreshAccessToken();
         if (newToken && this.socket) {

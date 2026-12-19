@@ -66,7 +66,11 @@ export const TelemetryTracker: React.FC = () => {
 
     const encoder = new TextEncoder();
     localParticipant.publishData(encoder.encode(payload), { reliable: true, topic: 'telemetry' })
-      .catch((err) => console.error('Telemetry publish error:', err));
+      .catch(() => {
+        if (import.meta.env.DEV) {
+          console.warn('Telemetry publish interrupted while reconnecting.');
+        }
+      });
   }, [localParticipant, room, consentGiven]);
 
   useEffect(() => {

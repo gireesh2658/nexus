@@ -123,7 +123,11 @@ def run_concurrent_meeting_creations(count: int = 5):
 
 async def run_timescale_write_benchmark(num_records: int = 100):
     log(f"\nBenchmarking TimescaleDB direct write latency ({num_records} events)...")
-    db_conn_str = (os.getenv("DATABASE_URL") or os.getenv("TELEMETRY_DATABASE_URL") or "postgresql://postgres:password@localhost:5432/nexus").split("?")[0]
+    raw_url = os.getenv("DATABASE_URL") or os.getenv("TELEMETRY_DATABASE_URL")
+    if not raw_url:
+        log("  [SKIP] Set DATABASE_URL or TELEMETRY_DATABASE_URL to benchmark TimescaleDB writes.")
+        return
+    db_conn_str = raw_url.split("?")[0]
     try:
         conn = await asyncpg.connect(db_conn_str)
         t0 = time.perf_counter()

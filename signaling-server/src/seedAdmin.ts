@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import path from 'path';
 import { PrismaClient } from '@prisma/client';
+import { safeErrorMessage } from './utils/redactError';
 
 // Load .env from parent directory
 dotenv.config({ path: path.join(__dirname, '../../.env') });
@@ -50,20 +51,19 @@ const seedAdmin = async () => {
           email: email.toLowerCase(),
           password: hashedPassword,
           role: 'admin',
-          avatarColor: '#FFD600',
+          avatarColor: '#08598F',
         }
       });
       console.log('Admin user created successfully.');
     }
 
     console.log('\n=== Admin Seeded ===');
-    console.log(`Email: ${email}`);
     console.log(`Username: ${username}`);
     console.log('Role: admin');
     console.log('===================\n');
 
   } catch (error) {
-    console.error('Error seeding admin user:', error);
+    console.error('Error seeding admin user:', safeErrorMessage(error));
   } finally {
     await prisma.$disconnect();
     console.log('Disconnected from PostgreSQL.');

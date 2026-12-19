@@ -5,6 +5,7 @@ from typing import List, Dict, Any
 from fastapi import APIRouter
 import asyncpg
 from app.utils.timescale_writer import get_pool
+from app.utils.redact import redact_secrets
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ class TelemetryBatcher:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"Error in telemetry flush loop: {e}")
+                logger.error("Error in telemetry flush loop: %s", redact_secrets(e))
                 # Wait briefly before retrying to prevent hot loop on DB down
                 await asyncio.sleep(1.0)
 
@@ -88,9 +89,9 @@ class TelemetryBatcher:
                 )
                 logger.debug("Successfully persisted %d raw records to meeting_telemetry", len(formatted_records))
         except asyncpg.exceptions.PostgresError as e:
-            logger.error("Database error during meeting_telemetry batch insert (%d records): %s", len(batch), e)
+            logger.error("Database error during meeting_telemetry batch insert (%d records): %s", len(batch), redact_secrets(e))
         except Exception as e:
-            logger.error("Unexpected error during meeting_telemetry flush: %s", e)
+            logger.error("Unexpected error during meeting_telemetry flush: %s", redact_secrets(e))
 
         # 2. Extract and persist analytical metrics to focus_events (isolated from raw telemetry failures)
         try:
@@ -123,9 +124,9 @@ class TelemetryBatcher:
                     )
                 logger.debug("Successfully persisted %d metrics to focus_events", len(focus_records))
         except asyncpg.exceptions.PostgresError as e:
-            logger.error("Database error during focus_events batch insert (%d records): %s", len(focus_records), e)
+            logger.error("Database error during focus_events batch insert (%d records): %s", len(focus_records), redact_secrets(e))
         except Exception as e:
-            logger.error("Unexpected error during focus_events flush: %s", e)
+            logger.error("Unexpected error during focus_events flush: %s", redact_secrets(e))
 
 
 batcher = TelemetryBatcher()

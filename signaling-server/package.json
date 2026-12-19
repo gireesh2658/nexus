@@ -2,6 +2,16 @@
   "name": "nexus-signaling-server",
   "version": "1.0.0",
   "description": "Nexus signaling and identity server — Node.js + Socket.IO + Express",
+  "license": "MIT",
+  "homepage": "https://github.com/gireesh2658/nexus#readme",
+  "bugs": {
+    "url": "https://github.com/gireesh2658/nexus/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gireesh2658/nexus.git",
+    "directory": "signaling-server"
+  },
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

@@ -104,7 +104,9 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
-      video.play().catch((e) => console.error('Error playing stream:', e));
+      video.play().catch(() => {
+        // Autoplay may wait for browser interaction
+      });
       videoRef.current = video;
     } else {
       videoRef.current.srcObject = stream;
@@ -134,8 +136,8 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
             if (videoRef.current && videoRef.current.readyState >= 2 && videoRef.current.videoWidth > 0) {
               try {
                 await faceMeshRef.current?.send({ image: videoRef.current });
-              } catch (err) {
-                console.error('FaceMesh tracking error:', err);
+              } catch {
+                // Transient frame decode skip during camera resize/stop
               }
             }
           }
@@ -144,11 +146,15 @@ export const useFaceMesh = ({ stream, enabled, isSpeaking = false }: UseFaceMesh
 
         faceMesh.initialize().then(() => {
           processFrame();
-        }).catch((err: unknown) => {
-          console.warn('FaceMesh failed to initialize:', err);
+        }).catch(() => {
+          if (import.meta.env.DEV) {
+            console.warn('FaceMesh initialization unavailable.');
+          }
         });
-      } catch (err) {
-        console.warn('Error instantiating FaceMesh:', err);
+      } catch {
+        if (import.meta.env.DEV) {
+          console.warn('FaceMesh could not be instantiated.');
+        }
       }
     }
 

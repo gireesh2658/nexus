@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose an improvement or enhancement for Nexus
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow or pain point does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected behavior across frontend, signaling, or analysis services.
+    validations:
+      required: true

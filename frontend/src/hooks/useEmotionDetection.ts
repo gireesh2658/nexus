@@ -34,8 +34,10 @@ export const useEmotionDetection = ({
           faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
         ]);
         if (!cancelled) setIsModelsLoaded(true);
-      } catch (err) {
-        console.error('Failed to load face-api models', err);
+      } catch {
+        if (import.meta.env.DEV) {
+          console.warn('Emotion models unavailable.');
+        }
       }
     };
     loadModels();
@@ -51,7 +53,9 @@ export const useEmotionDetection = ({
       video.muted = true;
       video.playsInline = true;
       video.srcObject = stream;
-      video.play().catch(e => console.error('Error playing stream for FaceAPI:', e));
+      video.play().catch(() => {
+        // Deferred stream playback
+      });
       videoRef.current = video;
     } else {
       videoRef.current.srcObject = stream;

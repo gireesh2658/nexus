@@ -64,6 +64,11 @@ lerna-debug.log*
 dist-ssr
 *.local
 
+# Local agent tooling / scratch customizations
+.agent/
+.agents/
+.claude/
+
 !.vscode/extensions.json
 *.suo
 *.ntvs*

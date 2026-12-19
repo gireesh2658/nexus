@@ -14,6 +14,7 @@
 ![TimescaleDB](https://img.shields.io/badge/TimescaleDB-PG15-FDB515?style=for-the-badge&logo=timescale&logoColor=black)
 ![LiveKit](https://img.shields.io/badge/LiveKit-SFU-08598F?style=for-the-badge)
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D?style=for-the-badge&logo=redis&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-F7DF1E?style=for-the-badge)
 
 </div>
 
@@ -104,8 +105,11 @@ flowchart TB
 
 ```text
 nexus/
-├── .github/workflows/
-│   └── ci.yml                          # Automated workflows for frontend, signaling, and analysis
+├── .github/
+│   ├── ISSUE_TEMPLATE/                 # Structured bug report and feature request templates
+│   ├── workflows/ci.yml                # Automated workflows for frontend, signaling, and analysis
+│   ├── dependabot.yml                  # Automated dependency maintenance
+│   └── PULL_REQUEST_TEMPLATE.md        # Contributor PR verification checklist
 ├── analysis-api/                       # Python FastAPI media analysis & AI debrief service
 │   ├── app/
 │   │   ├── ml/                         # Silero VAD speech segmentation & Faster-Whisper executor
@@ -164,8 +168,11 @@ nexus/
 │   └── package.json
 ├── .env.example                        # Local environment variable template
 ├── .env.production.example             # Production environment variable template
+├── CODE_OF_CONDUCT.md                  # Community behavioral expectations
+├── CONTRIBUTING.md                     # Contributor setup and PR workflow
 ├── docker-compose.yml                  # Local multi-container stack orchestration
 ├── docker-compose.prod.yml             # Production deployment stack with TLS ingress
+├── LICENSE                             # MIT License
 ├── livekit.yaml                        # Local LiveKit SFU port & webhook configuration
 └── livekit.prod.yaml                   # Production LiveKit SFU & STUN configuration
 ```
@@ -309,3 +316,13 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 | `scripts/controlled_load_test.py` | Exercises controlled concurrent load against API routes |
 
 </details>
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and review the [Code of Conduct](CODE_OF_CONDUCT.md) before opening an issue or pull request.
+
+## 📄 License
+
+This project is open source and licensed under the [MIT License](LICENSE).
