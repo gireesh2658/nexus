@@ -1,5 +1,5 @@
 # === Core Framework ===
-fastapi==0.115.0
+fastapi==0.168.1
 uvicorn[standard]==0.30.6
 pydantic==2.14.1
 python-dotenv==1.0.1
