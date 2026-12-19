@@ -1,5 +1,6 @@
 """TimescaleDB writer — async writes using asyncpg connection pool."""
 from app.models.schemas import FocusScoreResult
+from app.utils.redact import redact_secrets
 import asyncpg
 import os
 import logging
@@ -137,7 +138,7 @@ async def write_focus_event(result: FocusScoreResult, is_calibration: bool = Fal
             )
     except Exception as e:
         logger.error("Failed to write focus event for %s/%s: %s",
-                     result.participant_id, result.meeting_id, e)
+                     result.participant_id, result.meeting_id, redact_secrets(e))
 
 async def close_pool():
     """Close the asyncpg pool on shutdown."""

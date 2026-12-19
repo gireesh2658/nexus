@@ -12,6 +12,7 @@ import logging
 import asyncpg
 from app.utils.timescale_writer import get_pool, clean_pg_url
 from app.utils.app_db import get_app_pool as _shared_get_app_pool
+from app.utils.redact import redact_secrets
 
 import asyncio
 from datetime import datetime
@@ -70,7 +71,7 @@ async def get_meeting_analytics(meeting_id: str, user_payload: dict = Depends(au
     try:
         pool = await get_pool()
     except Exception as e:
-        logger.error("Failed to connect to TimescaleDB for meeting %s: %s", meeting_id, e)
+        logger.error("Failed to connect to TimescaleDB for meeting %s: %s", meeting_id, redact_secrets(e))
         raise HTTPException(status_code=500, detail="Database connection error")
 
     try:
@@ -129,7 +130,7 @@ async def get_meeting_analytics(meeting_id: str, user_payload: dict = Depends(au
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Error fetching analytics for meeting %s: %s", meeting_id, e)
+        logger.error("Error fetching analytics for meeting %s: %s", meeting_id, redact_secrets(e))
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -175,7 +176,7 @@ async def stream_meeting_analytics(meeting_id: str, request: Request, user_paylo
                             data["participants"] = [dict(r) for r in part_rows]
                         yield f"data: {json.dumps(data)}\n\n"
             except Exception as e:
-                logger.error("Error in SSE stream for meeting %s: %s", meeting_id, e)
+                logger.error("Error in SSE stream for meeting %s: %s", meeting_id, redact_secrets(e))
 
             await asyncio.sleep(5)
 
@@ -197,7 +198,7 @@ async def get_focus_heatmap(meeting_id: str, user_payload: dict = Depends(auth_t
     try:
         pool = await get_pool()
     except Exception as e:
-        logger.error("Failed to connect to TimescaleDB for meeting %s heatmap: %s", meeting_id, e)
+        logger.error("Failed to connect to TimescaleDB for meeting %s heatmap: %s", meeting_id, redact_secrets(e))
         raise HTTPException(status_code=500, detail="Database connection error")
 
     try:
@@ -229,5 +230,5 @@ async def get_focus_heatmap(meeting_id: str, user_payload: dict = Depends(auth_t
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Error fetching heatmap for meeting %s: %s", meeting_id, e)
+        logger.error("Error fetching heatmap for meeting %s: %s", meeting_id, redact_secrets(e))
         raise HTTPException(status_code=500, detail="Internal server error")

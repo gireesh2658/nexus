@@ -4,6 +4,7 @@ import os
 import logging
 import asyncio
 from app.services.livekit_egress import spawn_room_egress, stop_room_egress
+from app.utils.redact import redact_secrets
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -30,8 +31,8 @@ async def livekit_webhook(request: Request):
         receiver = get_receiver()
         event = receiver.receive(body.decode('utf-8'), token)
     except Exception as e:
-        logger.warning(f"Webhook signature verification failed: {e}")
-        raise HTTPException(status_code=401, detail=f"Webhook verification failed: {str(e)}")
+        logger.warning("Webhook signature verification failed: %s", redact_secrets(e))
+        raise HTTPException(status_code=401, detail="Webhook signature verification failed")
         
     # Spawn in-process LiveKit egress worker to handle telemetry, audio, and CC
     if event.event == "room_started":

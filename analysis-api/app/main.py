@@ -18,6 +18,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 from app.routers import focus, analytics, telemetry, webhooks, ai
 from app.utils.timescale_writer import init_timescale, close_pool
 from app.utils.app_db import close_app_pool
+from app.utils.redact import redact_secrets
 import redis.asyncio as redis
 
 # Global Connections
@@ -41,7 +42,7 @@ async def lifespan(app: FastAPI):
         await init_timescale()
         print("TimescaleDB initialized successfully.")
     except Exception as e:
-        print(f"Warning: TimescaleDB initialization failed: {e}")
+        logging.warning("TimescaleDB initialization failed: %s", redact_secrets(e))
 
     # Initialize Redis connection pool
     try:
@@ -49,7 +50,7 @@ async def lifespan(app: FastAPI):
         redis_client = redis.from_url(redis_url, decode_responses=True)
         app.state.redis_client = redis_client
     except Exception as e:
-        print(f"Warning: Redis connection failed: {e}")
+        logging.warning("Redis connection failed: %s", redact_secrets(e))
         app.state.redis_client = None
     
     yield

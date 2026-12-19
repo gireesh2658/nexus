@@ -156,5 +156,22 @@ class TestGeminiUnit(unittest.IsolatedAsyncioTestCase):
                 await call_gemini_summary(transcripts)
             self.assertIn("Gemini returned an empty response", str(ctx.exception))
 
+    def test_redact_secrets_scrubs_urls_tokens_and_secrets(self):
+        from app.utils.redact import redact_secrets
+
+        with patch.dict(os.environ, {"LIVEKIT_API_SECRET": "super_secret_livekit_val_987", "INTERNAL_API_TOKEN": "internal_tok_xyz_123"}):
+            raw = (
+                "DB fail postgresql://admin:MySecretPw@host:5432/nexus "
+                "redis://:RedisPass123@redis:6379 "
+                "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig "
+                "livekit=super_secret_livekit_val_987 internal=internal_tok_xyz_123"
+            )
+            cleaned = redact_secrets(raw)
+            self.assertNotIn("MySecretPw", cleaned)
+            self.assertNotIn("RedisPass123", cleaned)
+            self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", cleaned)
+            self.assertNotIn("super_secret_livekit_val_987", cleaned)
+            self.assertNotIn("internal_tok_xyz_123", cleaned)
+
 if __name__ == "__main__":
     unittest.main()

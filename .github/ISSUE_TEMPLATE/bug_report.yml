@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report an unexpected issue or defect in Nexus
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise summary of the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps or API calls to reproduce the behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Service
+      options:
+        - frontend
+        - signaling-server
+        - analysis-api
+        - docker / nginx
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS, Node version, Python version, Browser"
+  - type: checkboxes
+    id: sanitize
+    attributes:
+      label: Safety Check
+      options:
+        - label: I removed all API keys, JWTs, database passwords, and personal info from logs before submitting.
+          required: true

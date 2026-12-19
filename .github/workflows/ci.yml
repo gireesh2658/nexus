@@ -11,6 +11,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secret-hygiene:
+    name: Secret & Credential Hygiene Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no tracked env files, keys, or leaked credentials
+        run: |
+          set -e
+          tracked_sensitive=$(git ls-files '*.pem' '*.key' '*.p12' '*.pfx' '*.dump' '*env*' | grep -vE '^(\.env\.example|\.env\.production\.example|signaling-server/src/env\.ts)$' || true)
+          if [ -n "$tracked_sensitive" ]; then
+            echo "Unexpected sensitive file tracked:"
+            echo "$tracked_sensitive"
+            exit 1
+          fi
+          ! git grep -nE 'API(at|local)[0-9A-Za-z]{6,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|hf_[0-9A-Za-z]{16,}|supersecretjwt|secret1234' -- ':!.githooks/pre-commit' ':!.github/workflows/ci.yml'
+          ai_hits=$(git grep -nE 'AIza[0-9A-Za-z_-]{20,}' -- ':!analysis-api/tests/test_gemini_unit.py' ':!signaling-server/tests/p1_features.test.ts' ':!analysis-api/app/utils/redact.py' ':!signaling-server/src/utils/redactError.ts' ':!.githooks/pre-commit' || true)
+          if [ -n "$ai_hits" ]; then
+            echo "Potential unredacted Google/Gemini API key detected:"
+            echo "$ai_hits"
+            exit 1
+          fi
+
   frontend:
     name: Frontend (Lint & Build)
     runs-on: ubuntu-latest

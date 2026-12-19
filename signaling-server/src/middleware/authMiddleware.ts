@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { jwtConfig } from '../config/jwtConfig';
 import { prisma } from '../config/db';
 import { redis1, isRedisAvailable } from '../config/redis';
+import { safeErrorMessage } from '../utils/redactError';
 
 export interface AuthRequest extends Request {
   user?: any;
@@ -38,7 +39,7 @@ export const authMiddleware = async (req: AuthRequest, res: Response, next: Next
           return;
         }
       } catch (err) {
-        console.warn('[Auth] Redis error checking token revocation:', err);
+        console.warn('[Auth] Redis error checking token revocation:', safeErrorMessage(err));
       }
     }
 

@@ -19,8 +19,13 @@ coverage/
 
 # Environment
 .env
-.env.local
-.env.production
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Build
 dist/
@@ -63,6 +68,11 @@ lerna-debug.log*
 
 dist-ssr
 *.local
+
+# Local agent tooling / scratch customizations
+.agent/
+.agents/
+.claude/
 
 !.vscode/extensions.json
 *.suo

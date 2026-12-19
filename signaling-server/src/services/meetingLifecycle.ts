@@ -1,4 +1,5 @@
 import { prisma } from '../config/db';
+import { safeErrorMessage } from '../utils/redactError';
 
 export type MeetingStatus = 'scheduled' | 'waiting' | 'active' | 'ended' | 'cancelled' | 'expired';
 
@@ -88,7 +89,7 @@ export const expireStaleMeetings = async (): Promise<number> => {
 
     return 0;
   } catch (err: any) {
-    console.error('[MeetingLifecycle] Expiration sweep warning:', err.message);
+    console.error('[MeetingLifecycle] Expiration sweep warning:', safeErrorMessage(err));
     return 0;
   }
 };
@@ -136,6 +137,6 @@ export const triggerSummaryForMeeting = (meetingId: string): void => {
   }).then(res => {
     console.log(`AI trigger response: ${res.status} ${res.statusText}`);
   }).catch(err => {
-    console.error('Failed to trigger AI summary:', err);
+    console.error('Failed to trigger AI summary:', safeErrorMessage(err));
   });
 };

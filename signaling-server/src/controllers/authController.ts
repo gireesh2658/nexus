@@ -5,6 +5,7 @@ import { randomBytes } from 'crypto';
 import { AuthRequest } from '../middleware/authMiddleware';
 import { prisma } from '../config/db';
 import { jwtConfig } from '../config/jwtConfig';
+import { safeErrorMessage } from '../utils/redactError';
 import { redis1, isRedisAvailable } from '../config/redis';
 
 const DEFAULT_AI_PREFERENCES = { focusDetection: true, transcription: true };
@@ -120,7 +121,7 @@ export const register = async (req: AuthRequest, res: Response): Promise<void> =
           7 * 24 * 60 * 60
         );
       } catch (err) {
-        console.warn('[Auth] Redis set rt_family warning:', err);
+        console.warn('[Auth] Redis set rt_family warning:', safeErrorMessage(err));
       }
     }
 
@@ -182,7 +183,7 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
           7 * 24 * 60 * 60
         );
       } catch (err) {
-        console.warn('[Auth] Redis set rt_family warning:', err);
+        console.warn('[Auth] Redis set rt_family warning:', safeErrorMessage(err));
       }
     }
 
@@ -305,7 +306,7 @@ export const logout = async (req: AuthRequest, res: Response): Promise<void> => 
           await redis1.del(familyKey(req.user.id));
         }
       } catch (err) {
-        console.warn('[Auth] Redis logout warning:', err);
+        console.warn('[Auth] Redis logout warning:', safeErrorMessage(err));
       }
     }
 

@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
+import { safeErrorMessage } from '../utils/redactError';
 
 export const errorMiddleware = (err: Error, req: Request, res: Response, _next: NextFunction): void => {
-  console.error(`[ERROR] ${req.method} ${req.path}:`, err.message);
+  console.error(`[ERROR] ${req.method} ${req.path}:`, safeErrorMessage(err));
 
   const prismaCode = (err as { code?: string }).code;
   if (prismaCode === 'P2002') {

@@ -3,6 +3,16 @@
   "description": "Nexus frontend — React + Vite + LiveKit",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
+  "homepage": "https://github.com/gireesh2658/nexus#readme",
+  "bugs": {
+    "url": "https://github.com/gireesh2658/nexus/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gireesh2658/nexus.git",
+    "directory": "frontend"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

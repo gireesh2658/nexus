@@ -5,6 +5,7 @@ import { jwtConfig } from '../config/jwtConfig';
 import { prisma } from '../config/db';
 import { redis1, isRedisAvailable } from '../config/redis';
 import { isMeetingExpired, triggerSummaryForMeeting } from '../services/meetingLifecycle';
+import { safeErrorMessage } from '../utils/redactError';
 
 const HOST_RECONNECT_GRACE_MS = 30_000;
 
@@ -77,7 +78,7 @@ export const setupMeetingHandler = (io: Server): void => {
             return next(new Error('Authentication error: Token has been revoked.'));
           }
         } catch (err) {
-          console.warn('[Socket] Redis error checking token revocation:', err);
+          console.warn('[Socket] Redis error checking token revocation:', safeErrorMessage(err));
         }
       }
 
@@ -291,7 +292,7 @@ export const setupMeetingHandler = (io: Server): void => {
             });
           }
         } catch (err) {
-          console.error('[Meeting] Failed to update joinTime:', err);
+          console.error('[Meeting] Failed to update joinTime:', safeErrorMessage(err));
         }
 
         const participantList = Array.from(room.participants.entries()).map(([uid, info]) => ({
@@ -307,7 +308,7 @@ export const setupMeetingHandler = (io: Server): void => {
         socket.emit('room-status', { status: room.status, actualStartTime: room.actualStartTime });
 
       } catch (err) {
-        console.error('[Meeting] Error in join-room:', err);
+        console.error('[Meeting] Error in join-room:', safeErrorMessage(err));
       }
     });
 
@@ -389,7 +390,7 @@ export const setupMeetingHandler = (io: Server): void => {
           decisions: [],
           actionItems: []
         }
-      }).catch((err: unknown) => console.error('[Meeting] Failed to create summary record:', err));
+      }).catch((err: unknown) => console.error('[Meeting] Failed to create summary record:', safeErrorMessage(err)));
 
       triggerSummaryForMeeting(canonicalId);
 
@@ -423,7 +424,7 @@ export const setupMeetingHandler = (io: Server): void => {
       await prisma.meeting.update({
         where: { id: room.meetingId },
         data: { isLocked: data.isLocked }
-      }).catch((err: unknown) => console.error('[Meeting] Failed to persist isLocked:', err));
+      }).catch((err: unknown) => console.error('[Meeting] Failed to persist isLocked:', safeErrorMessage(err)));
       io.to(`meeting:${room.meetingId}`).emit('meeting-locked-state', { isLocked: data.isLocked });
     });
 
@@ -446,7 +447,7 @@ export const setupMeetingHandler = (io: Server): void => {
             }
           }
         } catch (err) {
-          console.warn('[LiveKit] Failed to server-mute participants:', err);
+          console.warn('[LiveKit] Failed to server-mute participants:', safeErrorMessage(err));
         }
       }
     });
@@ -485,7 +486,7 @@ export const setupMeetingHandler = (io: Server): void => {
          const roomService = getLiveKitRoomService();
          if (roomService && room.roomCode && pInfo.username) {
            await roomService.removeParticipant(room.roomCode, pInfo.username).catch((err: unknown) => {
-             console.warn('[LiveKit] Failed to remove participant from SFU:', err);
+             console.warn('[LiveKit] Failed to remove participant from SFU:', safeErrorMessage(err));
            });
          }
       }

@@ -4,6 +4,7 @@ import { AuthRequest } from '../middleware/authMiddleware';
 import { prisma } from '../config/db';
 import { AccessToken } from 'livekit-server-sdk';
 import { io } from '../server';
+import { safeErrorMessage } from '../utils/redactError';
 import { isMeetingExpired, isValidStatusTransition, expireStaleMeetings, VALID_STATUSES, triggerSummaryForMeeting } from '../services/meetingLifecycle';
 
 export const createMeeting = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -99,7 +100,7 @@ export const createMeeting = async (req: AuthRequest, res: Response): Promise<vo
 
     res.status(201).json({ meeting: populatedMeeting });
   } catch (error: any) {
-    console.error('[Meeting] Create error:', error.message);
+    console.error('[Meeting] Create error:', safeErrorMessage(error));
     res.status(500).json({ error: 'Failed to create meeting' });
   }
 };
@@ -524,7 +525,7 @@ export const generateLiveKitToken = async (req: AuthRequest, res: Response): Pro
       scheduledDurationMins: meeting.scheduledDurationMins,
     });
   } catch (error: any) {
-    console.error('[LiveKit] Token generation error:', error);
+    console.error('[LiveKit] Token generation error:', safeErrorMessage(error));
     res.status(500).json({ error: 'Failed to generate meeting token' });
   }
 };
@@ -632,7 +633,7 @@ export const endMeeting = async (req: AuthRequest, res: Response): Promise<void>
       meetingId: canonicalMeetingId
     });
   } catch (error: any) {
-    console.error('Error ending meeting:', error);
+    console.error('Error ending meeting:', safeErrorMessage(error));
     if (error.message === 'NOT_FOUND') {
       res.status(404).json({ error: 'Meeting not found' });
     } else if (error.message === 'FORBIDDEN') {
@@ -762,7 +763,7 @@ export const getMeetingSummary = async (req: AuthRequest, res: Response): Promis
       meetingTitle: meeting?.title
     });
   } catch (error) {
-    console.error('Error fetching meeting summary:', error);
+    console.error('Error fetching meeting summary:', safeErrorMessage(error));
     res.status(500).json({ error: 'Server error' });
   }
 };

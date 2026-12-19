@@ -1,0 +1,49 @@
+#!/bin/sh
+# Pre-commit hook blocking accidental commit of secrets, .env files, keys, or personal metadata.
+set -e
+
+# 1. Block personal Gmail author/committer metadata
+author_email=$(git var GIT_AUTHOR_IDENT 2>/dev/null || true)
+case "$author_email" in
+  *@gmail.com*)
+    echo "BLOCKED: Author email contains @gmail.com ($author_email)."
+    echo "Run: git config user.email \"gireesh2658@users.noreply.github.com\""
+    exit 1
+    ;;
+esac
+
+# 2. Inspect staged file paths
+staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+for f in $staged_files; do
+  case "$f" in
+    .env.example|.env.production.example)
+      ;;
+    .env|.env.*|*/.env|*/.env.*|*.pem|*.key|*.p12|*.pfx|*.dump)
+      echo "BLOCKED: Refusing to commit sensitive file '$f'."
+      exit 1
+      ;;
+  esac
+done
+
+# 3. Inspect staged additions for secret patterns or personal local paths
+added_lines=$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' || true)
+if [ -n "$added_lines" ]; then
+  filtered=$(printf '%s\n' "$added_lines" | grep -vE 'FakeKeyForTesting|REDACTED|CHANGE_ME|your_.*_here|placeholder|AIza\\|sanitize_error|redact_secrets|redactError' || true)
+
+  if printf '%s\n' "$filtered" | grep -qE 'AIza[0-9A-Za-z_-]{20,}|ghp_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|hf_[0-9A-Za-z]{16,}'; then
+    echo "BLOCKED: Potential API key or access token detected in staged diff."
+    exit 1
+  fi
+
+  if printf '%s\n' "$filtered" | grep -qE 'API(at|local)[0-9A-Za-z]{6,}|supersecretjwt|secret1234|devkey'; then
+    echo "BLOCKED: LiveKit key or insecure default fallback detected in staged diff."
+    exit 1
+  fi
+
+  if printf '%s\n' "$filtered" | grep -qiE '[A-Za-z0-9._%+-]+@gmail\.com|C:\\Users\\'; then
+    echo "BLOCKED: Personal email or local machine path detected in staged diff."
+    exit 1
+  fi
+fi
+
+exit 0
