@@ -22,5 +22,5 @@ torchaudio>=2.2.0
 numpy==2.4.6
 
 # === LLM Summarization ===
-google-genai==2.31.0
+google-genai==3.10.0
 httpx==0.28.1
