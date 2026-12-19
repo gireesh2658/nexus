@@ -19,7 +19,7 @@ livekit==0.15.2
 faster-whisper==1.0.3
 torch>=2.2.0
 torchaudio>=2.2.0
-numpy==2.4.6
+numpy==2.5.5
 
 # === LLM Summarization ===
 google-genai==2.31.0
